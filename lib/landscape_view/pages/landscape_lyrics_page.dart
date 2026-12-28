@@ -305,6 +305,7 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
     MyAudioMetadata? currentSong,
   ) {
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(height: pageHight * 0.01),
         SizedBox(
