@@ -149,6 +149,8 @@ class _PortraitLyricsPageState extends State<PortraitLyricsPage>
             builder: (context, value, child) {
               return Material(
                 color: Colors.transparent,
+                // 回弹贴顶时底页会同时隐藏，圆角必须在这一帧收起。
+                animationDuration: value ? kThemeChangeDuration : Duration.zero,
                 shape: SmoothRectangleBorder(
                   smoothness: 0.6,
                   borderRadius: .only(
