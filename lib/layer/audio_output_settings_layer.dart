@@ -178,6 +178,21 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                 _mediaVolumeTile(),
               ],
             ),
+            const SizedBox(height: 16),
+            _sectionTitle(_l10n.outputFormat),
+            _settingsCard(
+              children: [
+                Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: _formatSummaryTile(),
+                    ),
+                    _transportStatus(),
+                  ],
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
             _choiceTile<UsbVolumeControlMode>(
               icon: Icons.volume_up_rounded,
@@ -275,20 +290,11 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
               ],
             ),
             _expandableTile(
-              icon: Icons.info_outline_rounded,
-              title: _l10n.outputFormat,
-              initiallyExpanded: !isTooNarrow(context),
-              children: [
-                if (status.vendorId != null && status.productId != null)
-                  _formatMetricRow(_l10n.usbIdLabel, [_usbIdLabel(status)]),
-                _formatSummaryTile(),
-                _transportStatus(),
-              ],
-            ),
-            _expandableTile(
               icon: Icons.build_outlined,
               title: _l10n.supportSection,
               children: [
+                if (status.vendorId != null && status.productId != null)
+                  _formatMetricRow(_l10n.usbIdLabel, [_usbIdLabel(status)]),
                 ListTile(
                   title: Text(
                     _generatingReport
@@ -315,10 +321,8 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     required IconData icon,
     required String title,
     required List<Widget> children,
-    bool initiallyExpanded = false,
   }) {
     return ExpansionTile(
-      initiallyExpanded: initiallyExpanded,
       leading: Icon(icon),
       title: Text(title),
       iconColor: iconColor.value,
@@ -675,30 +679,49 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   final sourceBits = source['validBits'] is num
                       ? (source['validBits'] as num).toInt()
                       : null;
+                  final output = sharedPlayerFormat(playback, _l10n);
+                  final outputChannels = int.tryParse(
+                    '${playback['audio-out-params/channel-count']}',
+                  );
+                  final channels =
+                      sourceChannels != null || outputChannels != null;
+                  final device = formatSharedOutputDevice(outputInfo, _l10n);
                   return Column(
                     children: [
+                      _formatMetricRow(_l10n.outputMode, [
+                        [
+                          _l10n.sharedOutputMode,
+                          if (device != _l10n.outputNotMeasured) device,
+                        ].join(' · '),
+                      ]),
                       if (song != null)
                         _formatMetricRow(_l10n.sourceFile, [
                           _sourceFormatLabel(song),
                           sourceSampleRate != null && sourceSampleRate > 0
                               ? formatSampleRate(sourceSampleRate, _l10n)
-                              : _l10n.outputNotMeasured,
-                          if (sourceChannels != null && sourceChannels > 0)
-                            '$sourceChannels ch',
-                          if (song.isDsd)
-                            '1-bit'
-                          else if (sourceBits != null && sourceBits > 0)
-                            '$sourceBits-bit',
+                              : '—',
+                          song.isDsd
+                              ? '1-bit'
+                              : (sourceBits ?? 0) > 0
+                              ? '$sourceBits-bit'
+                              : '—',
+                          if (channels)
+                            sourceChannels == null ? '—' : '$sourceChannels ch',
                         ]),
-                      _formatMetricRow(_l10n.playerOutput, [
-                        formatSharedPlayerOutput(playback, _l10n),
-                      ]),
-                      _formatMetricRow(_l10n.deviceLabel, [
-                        formatSharedOutputDevice(outputInfo, _l10n),
-                      ]),
-                      _formatMetricRow(_l10n.outputMode, [
-                        _l10n.sharedOutputMode,
-                      ]),
+                      _formatMetricRow(
+                        _l10n.playerOutput,
+                        output == null
+                            ? [formatSharedPlayerOutput(playback, _l10n)]
+                            : [
+                                'PCM',
+                                output.rate,
+                                output.depth,
+                                if (channels)
+                                  outputChannels == null
+                                      ? '—'
+                                      : '$outputChannels ch',
+                              ],
+                      ),
                     ],
                   );
                 },
@@ -717,11 +740,11 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                 : exclusive.usbBitDepth;
             return Column(
               children: [
+                _formatMetricRow(_l10n.outputMode, [_l10n.usbExclusive]),
                 _formatMetricRow(_l10n.sourceFile, [
                   _sourceFormatLabel(song),
                   formatSampleRate(sourceRate, _l10n),
-                  if (sourceDepth != null && sourceDepth > 0)
-                    '$sourceDepth-bit',
+                  (sourceDepth ?? 0) > 0 ? '$sourceDepth-bit' : '—',
                 ]),
                 _formatMetricRow(_l10n.dacEndpoint, [
                   native
@@ -733,8 +756,7 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                     dop && rate != null ? rate ~/ 16 : rate,
                     _l10n,
                   ),
-                  if (outputDepth != null && outputDepth > 0)
-                    '$outputDepth-bit',
+                  (outputDepth ?? 0) > 0 ? '$outputDepth-bit' : '—',
                 ]),
               ],
             );
@@ -745,25 +767,42 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
   }
 
   Widget _formatMetricRow(String label, List<String> values) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: textColor.value.withAlpha(170))),
-          const SizedBox(width: 16),
+    final title = Text(
+      label,
+      style: TextStyle(color: textColor.value.withAlpha(170), fontSize: 13),
+    );
+    final fields = Row(
+      children: [
+        for (var i = 0; i < values.length; i++)
           Expanded(
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                for (final value in values)
-                  Text(value, textAlign: TextAlign.end),
-              ],
+            flex: const [16, 24, 20, 13][i],
+            child: Text(
+              values[i],
+              textAlign: TextAlign.end,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
-        ],
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (values.length > 1 &&
+              constraints.maxWidth <
+                  MediaQuery.textScalerOf(context).scale(305)) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [title, const SizedBox(height: 4), fields],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(flex: 27, child: title),
+              Expanded(flex: 73, child: fields),
+            ],
+          );
+        },
       ),
     );
   }
