@@ -262,7 +262,6 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
   Timer? _positionTimer;
 
-  bool isLoading = false;
   // load 的代次号：云端下载/权限弹窗等慢路径期间用户再切歌时，旧的 load 凭它自行作废
   int _loadGeneration = 0;
   String? _sharedPlaybackError;
@@ -347,7 +346,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       if (!_usbExclusiveActive) {
         _positionController.add(position);
       }
-      if (isLoading || Loader.busy) {
+      if (loadingSong || Loader.busy) {
         return;
       }
       if (!isPlayingNotifier.value) {
@@ -753,10 +752,10 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       'capturedAtMs': DateTime.now().millisecondsSinceEpoch,
       'exclusiveActive': _usbExclusiveActive,
       'playing': _player.state.playing,
-      'loading': isLoading,
+      'loading': loadingSong,
       if (_sharedPlaybackError != null) 'playerError': _sharedPlaybackError,
     };
-    if (_usbExclusiveActive || isLoading || _sharedPlaybackOpenFailed) {
+    if (_usbExclusiveActive || loadingSong || _sharedPlaybackOpenFailed) {
       return snapshot;
     }
     final player = _player.platform as NativePlayer;
@@ -785,7 +784,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     }
     if (generation != _loadGeneration ||
         _usbExclusiveActive ||
-        isLoading ||
+        loadingSong ||
         _sharedPlaybackOpenFailed) {
       return {
         'error': 'Playback changed during capture; export again.',
@@ -1330,7 +1329,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       _handleReplayGainMetadataChanged,
     );
     ++_loadGeneration;
-    isLoading = false;
+    loadingSong = false;
     if (_usbExclusiveActive) {
       await _stopExclusiveIntentionally();
       _usbExclusiveActive = false;
@@ -1554,7 +1553,6 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
           }),
     );
 
-    isLoading = true;
     final replacingUsbExclusive = _usbExclusiveActive;
     currentLyricsIndexNotifier.value = -1;
     lyricsActiveIndicesNotifier.value = const [];
@@ -2178,7 +2176,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
   @override
   Future<void> stop() async {
-    isLoading = false;
+    loadingSong = false;
     await _endLoadGrace();
     await _endStallGrace();
     _cancelVolumeRamp();
