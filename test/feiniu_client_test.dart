@@ -41,6 +41,7 @@ void main() {
     app.isNotStreamSource = false;
     await logger.init();
     await library_data.loadLibrary();
+    library_data.library = library_data.Library();
   });
 
   setUp(() {

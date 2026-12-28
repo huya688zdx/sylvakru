@@ -18,6 +18,7 @@ void main() {
     app.sourceType = app.SourceType.navidrome;
     app.isStreamSource = true;
     app.isNotStreamSource = false;
+    library_data.library = library_data.Library();
   });
 
   setUp(() {
@@ -25,6 +26,7 @@ void main() {
   });
 
   tearDownAll(() async {
+    await library_data.library.close();
     await appSupportDirectory.delete(recursive: true);
   });
 
