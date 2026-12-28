@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -36,16 +35,13 @@ class PortraitLyricsPage extends StatefulWidget {
   State<PortraitLyricsPage> createState() => _PortraitLyricsPageState();
 }
 
-class _PortraitLyricsPageState extends State<PortraitLyricsPage> {
-  final dragOffsetNotifier = ValueNotifier(0.0);
+class _PortraitLyricsPageState extends State<PortraitLyricsPage>
+    with SingleTickerProviderStateMixin {
+  late final _dragOffset = AnimationController.unbounded(vsync: this);
 
   final canDragNotifier = ValueNotifier(false);
 
   final draggingNotifier = ValueNotifier(false);
-
-  int _animationDuration = 0;
-
-  Timer? concealRouteTimer;
 
   final enableAllNotifier = ValueNotifier(Platform.isAndroid ? false : true);
 
@@ -55,11 +51,35 @@ class _PortraitLyricsPageState extends State<PortraitLyricsPage> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Future.delayed(Duration(milliseconds: 500));
+      if (!mounted) return;
       if (Platform.isAndroid) {
         enableAllNotifier.value = true;
       }
       canDragNotifier.value = true;
     });
+  }
+
+  @override
+  void dispose() {
+    _dragOffset.dispose();
+    canDragNotifier.dispose();
+    draggingNotifier.dispose();
+    enableAllNotifier.dispose();
+    super.dispose();
+  }
+
+  Future<void> _restorePage() async {
+    if (!draggingNotifier.value) return;
+    // 再次触碰时 stop 会取消本次回弹，旧回调不会隐藏正在拖动的底页。
+    await _dragOffset.animateTo(
+      0,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+    );
+    if (!mounted) return;
+    draggingNotifier.value = false;
+    final route = ModalRoute.of(context);
+    if (route is DynamicLyricsPageRoute) route.concealRoutesBelow();
   }
 
   @override
@@ -73,74 +93,43 @@ class _PortraitLyricsPageState extends State<PortraitLyricsPage> {
       valueListenable: canDragNotifier,
       builder: (context, value, child) {
         return GestureDetector(
-          onVerticalDragStart: value
-              ? (_) {
-                  draggingNotifier.value = true;
-                  concealRouteTimer?.cancel();
-                  final route = ModalRoute.of(context);
-                  if (route is DynamicLyricsPageRoute) {
-                    route.revealRoutesBelow();
-                  }
-                }
-              : null,
+          onVerticalDragStart: value ? (_) => _dragOffset.stop() : null,
           onVerticalDragUpdate: value
               ? (details) {
-                  _animationDuration = 0;
-                  dragOffsetNotifier.value += details.delta.dy;
-                  dragOffsetNotifier.value = dragOffsetNotifier.value.clamp(
-                    0.0,
-                    screenHeight,
-                  );
+                  final offset = (_dragOffset.value + details.delta.dy)
+                      .clamp(0.0, screenHeight);
+                  if (offset == _dragOffset.value) return;
+                  if (!draggingNotifier.value) {
+                    draggingNotifier.value = true;
+                    final route = ModalRoute.of(context);
+                    if (route is DynamicLyricsPageRoute) {
+                      route.revealRoutesBelow();
+                    }
+                  }
+                  _dragOffset.value = offset;
                 }
               : null,
-
           onVerticalDragEnd: value
               ? (details) {
-                  double velocity = details.primaryVelocity ?? 0;
-
-                  if (dragOffsetNotifier.value * 3 > screenHeight ||
-                      velocity > 500) {
+                  if (_dragOffset.value * 3 > screenHeight ||
+                      (details.primaryVelocity ?? 0) > 500) {
                     Navigator.pop(context);
                   } else {
-                    _animationDuration = 250;
-                    dragOffsetNotifier.value = 0.0;
-                    concealRouteTimer = Timer(Duration(milliseconds: 250), () {
-                      draggingNotifier.value = false;
-                      final route = ModalRoute.of(context);
-                      if (route is DynamicLyricsPageRoute) {
-                        route.concealRoutesBelow();
-                      }
-                    });
+                    _restorePage();
                   }
                 }
               : null,
-          onVerticalDragCancel: value
-              ? () {
-                  _animationDuration = 250;
-                  dragOffsetNotifier.value = 0.0;
-                  concealRouteTimer = Timer(Duration(milliseconds: 250), () {
-                    draggingNotifier.value = false;
-                    final route = ModalRoute.of(context);
-                    if (route is DynamicLyricsPageRoute) {
-                      route.concealRoutesBelow();
-                    }
-                  });
-                }
-              : null,
+          onVerticalDragCancel: value ? _restorePage : null,
           child: child,
         );
       },
-      child: ValueListenableBuilder(
-        valueListenable: dragOffsetNotifier,
-        builder: (context, value, child) {
-          return AnimatedContainer(
-            duration: Duration(milliseconds: _animationDuration),
-            curve: Curves.easeOutCubic,
-            transform: Matrix4.translationValues(0, value, 0),
-            child: child,
-          );
-        },
-        child: content(isShort),
+      child: AnimatedBuilder(
+        animation: _dragOffset,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, _dragOffset.value),
+          child: child,
+        ),
+        child: RepaintBoundary(child: content(isShort)),
       ),
     );
   }
