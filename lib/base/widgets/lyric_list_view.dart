@@ -39,6 +39,7 @@ class LyricGlideWave extends ChangeNotifier {
   static const int _maxSamples = 110;
 
   final List<(Duration, double)> _samples = [];
+  Duration _stationarySince = Duration.zero;
   bool active = false;
   int firstVisibleIndex = 0;
 
@@ -53,6 +54,9 @@ class LyricGlideWave extends ChangeNotifier {
 
   void sample(Duration elapsed, double traveled, int firstVisibleIndex) {
     this.firstVisibleIndex = firstVisibleIndex;
+    if (_samples.isEmpty || _samples.last.$2 != traveled) {
+      _stationarySince = elapsed;
+    }
     _samples.add((elapsed, traveled));
     if (_samples.length > _maxSamples) {
       _samples.removeAt(0);
@@ -69,30 +73,37 @@ class LyricGlideWave extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Visual offset for the row laid out at [itemIndex]: how far behind the
-  /// rigid motion this row hangs, in px (positive = lower on screen).
+  Duration _delayFor(int index) => Duration(
+    milliseconds: ((index - firstVisibleIndex) * staggerMs).clamp(0, maxDelayMs),
+  );
+
+  bool settledThrough(int? lastIndex) {
+    if (_samples.isEmpty) return true;
+    final delay = lastIndex == null
+        ? const Duration(milliseconds: maxDelayMs)
+        : _delayFor(lastIndex);
+    return _samples.last.$1 - _stationarySince >= delay;
+  }
+
+  /// 取不晚于延迟时刻的最后一个采样点，不改变原来的逐行错开节奏。
   double lagFor(int itemIndex) {
-    if (!active || _samples.isEmpty) {
+    if (!active || _samples.isEmpty || itemIndex <= firstVisibleIndex) {
       return 0;
     }
     final (now, current) = _samples.last;
-    var delayMs = (itemIndex - firstVisibleIndex) * staggerMs;
-    if (delayMs < 0) {
-      delayMs = 0;
-    }
-    if (delayMs > maxDelayMs) {
-      delayMs = maxDelayMs;
-    }
-    final sampleTime = now - Duration(milliseconds: delayMs);
-    var delayed = _samples.first.$2;
-    for (final (at, error) in _samples) {
-      if (at <= sampleTime) {
-        delayed = error;
+    final sampleTime = now - _delayFor(itemIndex);
+    if (sampleTime >= _stationarySince) return 0;
+    var low = 0;
+    var high = _samples.length;
+    while (low + 1 < high) {
+      final mid = (low + high) ~/ 2;
+      if (_samples[mid].$1 <= sampleTime) {
+        low = mid;
       } else {
-        break;
+        high = mid;
       }
     }
-    return delayed - current;
+    return _samples[low].$2 - current;
   }
 }
 
@@ -134,7 +145,6 @@ class LyricsListViewState extends State<LyricsListView>
   static const double _glideOmega = 11.0;
   static const double _glideSettledError = 1.0; // px
   static const double _glideSettledVelocity = 10.0; // px/s
-  static const int _waveDrainMs = 700;
 
   final LyricGlideWave _wave = LyricGlideWave();
   Ticker? _glideTicker;
@@ -144,7 +154,6 @@ class LyricsListViewState extends State<LyricsListView>
   double _glideVelocity = 0; // px/s along the measured error
   double _waveTraveled = 0; // px the anchor has traveled (wave signal)
   Duration? _lastGlideTick;
-  Duration _lastMotionElapsed = Duration.zero;
   double _prevGlideError = 0;
   int _stalledFrames = 0;
   double _viewportHeight = 0;
@@ -206,7 +215,6 @@ class LyricsListViewState extends State<LyricsListView>
     } else {
       _wave.end(); // rigid mode: no per-row lag at all
     }
-    _lastMotionElapsed = Duration.zero;
     _glideTicker ??= createTicker(_glideTick);
     if (!_glideTicker!.isActive) {
       _lastGlideTick = null;
@@ -239,7 +247,9 @@ class LyricsListViewState extends State<LyricsListView>
 
     ItemPosition? target;
     int? firstVisible;
+    int lastVisible = 0;
     for (final position in itemPositionsListener.itemPositions.value) {
+      lastVisible = max(lastVisible, position.index);
       if (firstVisible == null || position.index < firstVisible) {
         firstVisible = position.index;
       }
@@ -332,21 +342,15 @@ class LyricsListViewState extends State<LyricsListView>
     if (!_waveOn && _wave.active) {
       _wave.end();
     }
-    if (_springActive) {
-      _lastMotionElapsed = elapsed;
-    }
     if (_waveOn && _wave.active) {
       _wave.sample(elapsed, waveSignal, firstVisible ?? _wave.firstVisibleIndex);
     }
-    final drained =
-        _waveOn && _wave.active
-        ? elapsed - _lastMotionElapsed >
-              const Duration(milliseconds: _waveDrainMs)
-        : true;
-    if (!_springActive && drained) {
-      _endWave();
-      return;
-    }
+    // 给反向滚动时刚离开底边的行也留出延迟，跨屏跳转则保留全段延迟。
+    if (_springActive) return;
+    final settled =
+        waveSignal == _waveTraveled &&
+        _wave.settledThrough(_waveHandedOff ? null : lastVisible + 1);
+    if (!_wave.active || settled) _endWave();
   }
 
   @override
