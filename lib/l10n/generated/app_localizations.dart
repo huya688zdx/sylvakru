@@ -1379,7 +1379,7 @@ abstract class AppLocalizations {
   /// No description provided for @outputFormat.
   ///
   /// In en, this message translates to:
-  /// **'Output format'**
+  /// **'Output details'**
   String get outputFormat;
 
   /// No description provided for @pcmBitDepth.
@@ -1397,13 +1397,13 @@ abstract class AppLocalizations {
   /// No description provided for @suggestDisableBatteryOpt.
   ///
   /// In en, this message translates to:
-  /// **'Disable battery optimization'**
+  /// **'Battery optimization settings'**
   String get suggestDisableBatteryOpt;
 
   /// No description provided for @suggestDisableBatteryOptDesc.
   ///
   /// In en, this message translates to:
-  /// **'Otherwise the system may suspend the USB exclusive link during background playback or when switching to a large app.'**
+  /// **'If playback stops in the background, disable battery optimization.'**
   String get suggestDisableBatteryOptDesc;
 
   /// No description provided for @openSettings.
@@ -1421,13 +1421,13 @@ abstract class AppLocalizations {
   /// No description provided for @usbExclusiveModeDesc.
   ///
   /// In en, this message translates to:
-  /// **'Prefer exclusive USB DAC playback when a track opens. DSD converted to PCM uses system output.'**
+  /// **'Prefer the USB DAC from the next track.'**
   String get usbExclusiveModeDesc;
 
   /// No description provided for @keepBackgroundActive.
   ///
   /// In en, this message translates to:
-  /// **'Use background buffer'**
+  /// **'Use a separate background buffer'**
   String get keepBackgroundActive;
 
   /// No description provided for @keepBackgroundActiveDesc.
@@ -1439,7 +1439,7 @@ abstract class AppLocalizations {
   /// No description provided for @transportBuffer.
   ///
   /// In en, this message translates to:
-  /// **'Transport buffer'**
+  /// **'Buffering and background playback'**
   String get transportBuffer;
 
   /// No description provided for @foregroundBuffer.
@@ -1499,7 +1499,7 @@ abstract class AppLocalizations {
   /// No description provided for @volumeControlDacFallbackHint.
   ///
   /// In en, this message translates to:
-  /// **'PCM can use digital volume when hardware control is unavailable. DoP and Native DSD require verified DAC volume readback.'**
+  /// **'PCM can use digital volume if hardware control is unavailable. DoP and Native DSD require verified DAC volume readback.'**
   String get volumeControlDacFallbackHint;
 
   /// No description provided for @hardwareVolumeUnverified.
@@ -1619,19 +1619,19 @@ abstract class AppLocalizations {
   /// No description provided for @dsdGainCompensationDesc.
   ///
   /// In en, this message translates to:
-  /// **'Calibrates DAC hardware output level for USB DoP/Native and combines with ReplayGain. Does not apply to DSD-to-PCM playback.'**
+  /// **'Applies only to DoP and Native DSD and adds to ReplayGain.'**
   String get dsdGainCompensationDesc;
 
   /// No description provided for @dsdGainCompensationAvailable.
   ///
   /// In en, this message translates to:
-  /// **'The current output supports DSD hardware level compensation.'**
+  /// **'Supported by the current output'**
   String get dsdGainCompensationAvailable;
 
   /// No description provided for @dsdGainCompensationUnavailable.
   ///
   /// In en, this message translates to:
-  /// **'DSD hardware level compensation does not apply to the current output.'**
+  /// **'Not applied to the current output'**
   String get dsdGainCompensationUnavailable;
 
   /// No description provided for @volumeSmoothHandoff.
@@ -1643,7 +1643,7 @@ abstract class AppLocalizations {
   /// No description provided for @volumeSmoothHandoffDesc.
   ///
   /// In en, this message translates to:
-  /// **'Ramp digital attenuation when PCM switches to DAC hardware volume. Preserve a lower DAC volume on first takeover. Normal volume increase protection stays enabled.'**
+  /// **'Prefer the lower volume on the first switch to DAC control. Volume rise protection stays on.'**
   String get volumeSmoothHandoffDesc;
 
   /// No description provided for @mediaVolume.
@@ -1673,7 +1673,7 @@ abstract class AppLocalizations {
   /// No description provided for @supportSection.
   ///
   /// In en, this message translates to:
-  /// **'Support'**
+  /// **'Diagnostics and device support'**
   String get supportSection;
 
   /// No description provided for @generateDiagnosticsReport.
@@ -1691,7 +1691,7 @@ abstract class AppLocalizations {
   /// No description provided for @importQuirkConfig.
   ///
   /// In en, this message translates to:
-  /// **'Import quirk config'**
+  /// **'Import device configuration'**
   String get importQuirkConfig;
 
   /// No description provided for @importQuirkConfigDesc.
@@ -1709,7 +1709,7 @@ abstract class AppLocalizations {
   /// No description provided for @importQuirkSuccess.
   ///
   /// In en, this message translates to:
-  /// **'Quirk config imported; reconnect the device to apply'**
+  /// **'Configuration imported. Reconnect the device to apply it.'**
   String get importQuirkSuccess;
 
   /// No description provided for @importQuirkFailed.
@@ -1829,7 +1829,7 @@ abstract class AppLocalizations {
   /// No description provided for @dsdNativeDesc.
   ///
   /// In en, this message translates to:
-  /// **'Sends raw DSD when the device declares RAW_DATA or a quirk sets the layout; falls back to DoP otherwise'**
+  /// **'Send DSD directly, falling back to DoP if unsupported.'**
   String get dsdNativeDesc;
 
   /// No description provided for @sourceFile.

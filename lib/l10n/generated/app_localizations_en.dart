@@ -671,7 +671,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exclusivePlayback => 'Exclusive playback';
 
   @override
-  String get outputFormat => 'Output format';
+  String get outputFormat => 'Output details';
 
   @override
   String get pcmBitDepth => 'PCM bit depth';
@@ -680,11 +680,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundStability => 'Background stability';
 
   @override
-  String get suggestDisableBatteryOpt => 'Disable battery optimization';
+  String get suggestDisableBatteryOpt => 'Battery optimization settings';
 
   @override
   String get suggestDisableBatteryOptDesc =>
-      'Otherwise the system may suspend the USB exclusive link during background playback or when switching to a large app.';
+      'If playback stops in the background, disable battery optimization.';
 
   @override
   String get openSettings => 'Open settings';
@@ -693,18 +693,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usbExclusiveMode => 'USB exclusive mode';
 
   @override
-  String get usbExclusiveModeDesc =>
-      'Prefer exclusive USB DAC playback when a track opens. DSD converted to PCM uses system output.';
+  String get usbExclusiveModeDesc => 'Prefer the USB DAC from the next track.';
 
   @override
-  String get keepBackgroundActive => 'Use background buffer';
+  String get keepBackgroundActive => 'Use a separate background buffer';
 
   @override
   String get keepBackgroundActiveDesc =>
       'Use a separate buffer size in the background. When off, the foreground setting applies.';
 
   @override
-  String get transportBuffer => 'Transport buffer';
+  String get transportBuffer => 'Buffering and background playback';
 
   @override
   String get foregroundBuffer => 'Foreground buffer';
@@ -737,7 +736,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get volumeControlDacFallbackHint =>
-      'PCM can use digital volume when hardware control is unavailable. DoP and Native DSD require verified DAC volume readback.';
+      'PCM can use digital volume if hardware control is unavailable. DoP and Native DSD require verified DAC volume readback.';
 
   @override
   String get hardwareVolumeUnverified => 'Unverified';
@@ -807,22 +806,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dsdGainCompensationDesc =>
-      'Calibrates DAC hardware output level for USB DoP/Native and combines with ReplayGain. Does not apply to DSD-to-PCM playback.';
+      'Applies only to DoP and Native DSD and adds to ReplayGain.';
 
   @override
-  String get dsdGainCompensationAvailable =>
-      'The current output supports DSD hardware level compensation.';
+  String get dsdGainCompensationAvailable => 'Supported by the current output';
 
   @override
   String get dsdGainCompensationUnavailable =>
-      'DSD hardware level compensation does not apply to the current output.';
+      'Not applied to the current output';
 
   @override
   String get volumeSmoothHandoff => 'Smooth volume handoff';
 
   @override
   String get volumeSmoothHandoffDesc =>
-      'Ramp digital attenuation when PCM switches to DAC hardware volume. Preserve a lower DAC volume on first takeover. Normal volume increase protection stays enabled.';
+      'Prefer the lower volume on the first switch to DAC control. Volume rise protection stays on.';
 
   @override
   String get mediaVolume => 'USB exclusive volume';
@@ -838,7 +836,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Let the system reclaim USB audio resources after playback stops.';
 
   @override
-  String get supportSection => 'Support';
+  String get supportSection => 'Diagnostics and device support';
 
   @override
   String get generateDiagnosticsReport => 'Generate diagnostics report';
@@ -848,7 +846,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Bundle device descriptors, parse results and recent logs to copy or export for the developer to debug DAC compatibility.';
 
   @override
-  String get importQuirkConfig => 'Import quirk config';
+  String get importQuirkConfig => 'Import device configuration';
 
   @override
   String get importQuirkConfigDesc =>
@@ -859,7 +857,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importQuirkSuccess =>
-      'Quirk config imported; reconnect the device to apply';
+      'Configuration imported. Reconnect the device to apply it.';
 
   @override
   String get importQuirkFailed => 'Import failed';
@@ -926,7 +924,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dsdNativeDesc =>
-      'Sends raw DSD when the device declares RAW_DATA or a quirk sets the layout; falls back to DoP otherwise';
+      'Send DSD directly, falling back to DoP if unsupported.';
 
   @override
   String get sourceFile => 'Source';

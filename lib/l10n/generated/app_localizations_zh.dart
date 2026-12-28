@@ -662,7 +662,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exclusivePlayback => '独占播放';
 
   @override
-  String get outputFormat => '输出格式';
+  String get outputFormat => '输出详情';
 
   @override
   String get pcmBitDepth => 'PCM 位深';
@@ -671,11 +671,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundStability => '后台稳定性';
 
   @override
-  String get suggestDisableBatteryOpt => '建议关闭电池优化';
+  String get suggestDisableBatteryOpt => '电池优化设置';
 
   @override
-  String get suggestDisableBatteryOptDesc =>
-      '否则后台播放或切到大型 App 时，USB 独占链路可能被系统暂停。';
+  String get suggestDisableBatteryOptDesc => '若后台播放中断，请关闭电池优化。';
 
   @override
   String get openSettings => '打开设置';
@@ -684,17 +683,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usbExclusiveMode => 'USB 独占模式';
 
   @override
-  String get usbExclusiveModeDesc =>
-      '打开下一首曲目时，优先使用已连接的 USB DAC 独占播放。DSD 转 PCM 走系统输出。';
+  String get usbExclusiveModeDesc => '从下一首起优先使用 USB DAC';
 
   @override
-  String get keepBackgroundActive => '使用后台缓冲区';
+  String get keepBackgroundActive => '单独设置后台缓冲';
 
   @override
   String get keepBackgroundActiveDesc => '切到后台时使用单独的缓冲时长。关闭后沿用前台设置。';
 
   @override
-  String get transportBuffer => '传输缓冲';
+  String get transportBuffer => '缓冲与后台播放';
 
   @override
   String get foregroundBuffer => '前台缓冲区';
@@ -726,7 +724,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get volumeControlDacFallbackHint =>
-      '硬件音量不可用时，PCM 可使用数字音量。DoP 和 Native DSD 需要能读回并验证的 DAC 硬件音量。';
+      '硬件音量不可用时，PCM 可用数字音量。DoP 和 Native DSD 需验证 DAC 音量后才能调节。';
 
   @override
   String get hardwareVolumeUnverified => '未验证';
@@ -792,21 +790,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dsdGainCompensation => 'DSD 硬件电平补偿';
 
   @override
-  String get dsdGainCompensationDesc =>
-      '仅校准 USB DoP/Native 的 DAC 硬件输出电平，与回放增益叠加；DSD 转 PCM 不应用。';
+  String get dsdGainCompensationDesc => '仅用于 DoP 和 Native DSD，与回放增益叠加。';
 
   @override
-  String get dsdGainCompensationAvailable => '当前输出支持 DSD 硬件电平补偿。';
+  String get dsdGainCompensationAvailable => '当前输出支持补偿';
 
   @override
-  String get dsdGainCompensationUnavailable => '当前输出不应用 DSD 硬件电平补偿。';
+  String get dsdGainCompensationUnavailable => '当前输出未应用补偿';
 
   @override
-  String get volumeSmoothHandoff => '音量平滑交接';
+  String get volumeSmoothHandoff => '平滑切换音量';
 
   @override
-  String get volumeSmoothHandoffDesc =>
-      'PCM 切入 DAC 硬件音量时渐变数字衰减；首次接管优先保留较小的 DAC 音量。常规音量上升保护始终启用。';
+  String get volumeSmoothHandoffDesc => '首次切到 DAC 时优先保留较低音量，音量上升保护始终开启。';
 
   @override
   String get mediaVolume => 'USB 独占音量';
@@ -821,7 +817,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get releaseUsbBandwidthDesc => '停止播放后允许系统回收 USB 音频资源。';
 
   @override
-  String get supportSection => '支持';
+  String get supportSection => '诊断与设备适配';
 
   @override
   String get generateDiagnosticsReport => '生成诊断报告';
@@ -831,7 +827,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '汇总设备描述符、解析结果与最近日志，一键复制或导出发给开发者排查 DAC 兼容问题。';
 
   @override
-  String get importQuirkConfig => '导入 quirk 配置';
+  String get importQuirkConfig => '导入设备适配配置';
 
   @override
   String get importQuirkConfigDesc => '粘贴开发者提供的设备适配 JSON，导入后重新连接设备生效';
@@ -840,7 +836,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importAction => '导入';
 
   @override
-  String get importQuirkSuccess => 'quirk 配置已导入，重新连接设备后生效';
+  String get importQuirkSuccess => '配置已导入，重新连接设备后生效';
 
   @override
   String get importQuirkFailed => '导入失败';
@@ -904,7 +900,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dsdToPcmRates => 'DSD 转 PCM 目标采样率';
 
   @override
-  String get dsdNativeDesc => '设备声明 RAW_DATA 或 quirk 指定字节排列时直发 DSD，否则自动回退 DoP';
+  String get dsdNativeDesc => '直接输出 DSD，设备不支持时改用 DoP';
 
   @override
   String get sourceFile => '源文件';

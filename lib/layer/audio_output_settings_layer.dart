@@ -134,15 +134,18 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
         child: ValueListenableBuilder(
           valueListenable: mainPageThemeNotifier,
           builder: (context, value, child) {
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
-              children: [
-                switch (widget.pageKind) {
-                  AudioOutputSettingsPageKind.overview => _overview(),
-                  AudioOutputSettingsPageKind.dsdMode => _dsdMode(),
-                  AudioOutputSettingsPageKind.replayGain => _replayGain(),
-                },
-              ],
+            return Material(
+              color: Colors.transparent,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+                children: [
+                  switch (widget.pageKind) {
+                    AudioOutputSettingsPageKind.overview => _overview(),
+                    AudioOutputSettingsPageKind.dsdMode => _dsdMode(),
+                    AudioOutputSettingsPageKind.replayGain => _replayGain(),
+                  },
+                ],
+              ),
             );
           },
         ),
@@ -164,61 +167,85 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _deviceStatusCard(status),
-            _transportStatusCard(),
-            const SizedBox(height: 18),
-            _sectionTitle(_l10n.outputFormat),
             _settingsCard(
               children: [
-                _formatSummaryTile(),
-                _navTile(
-                  title: _l10n.dsdMode,
-                  value: _dsdModeLabel(prefs.dsdModeNotifier.value),
-                  onTap: () {
-                    if (viewModeNotifier.value == .bigPicture) {
-                      pushBigPictureAudioOutputSettings(
-                        context,
-                        pageKind: AudioOutputSettingsPageKind.dsdMode,
-                      );
-                      return;
-                    }
-                    layersManager.pushDetail('settings', 'usb_dsd_mode');
-                  },
-                ),
-                _choiceTile<UsbBitDepthMode>(
-                  title: _l10n.pcmBitDepth,
-                  notifier: prefs.bitDepthModeNotifier,
-                  values: UsbBitDepthMode.values,
-                  label: _bitDepthModeLabel,
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            _sectionTitle(_l10n.backgroundStability),
-            _settingsCard(
-              children: [
-                _noticeTile(
-                  icon: Icons.battery_alert_rounded,
-                  title: _l10n.suggestDisableBatteryOpt,
-                  subtitle: _l10n.suggestDisableBatteryOptDesc,
-                  actionLabel: _l10n.openSettings,
-                  onTap: openAppSettings,
-                ),
+                _deviceStatusTile(status),
                 _switchTile(
                   title: _l10n.usbExclusiveMode,
                   subtitle: _l10n.usbExclusiveModeDesc,
                   notifier: prefs.performanceModeNotifier,
                 ),
-                _switchTile(
-                  title: _l10n.keepBackgroundActive,
-                  subtitle: _l10n.keepBackgroundActiveDesc,
-                  notifier: prefs.keepAliveInBackgroundNotifier,
-                ),
+                _mediaVolumeTile(),
               ],
             ),
-            const SizedBox(height: 18),
-            _sectionTitle(_l10n.transportBuffer),
-            _settingsCard(
+            const SizedBox(height: 8),
+            _choiceTile<UsbVolumeControlMode>(
+              icon: Icons.volume_up_rounded,
+              title: _l10n.volumeControl,
+              notifier: prefs.volumeControlModeNotifier,
+              values: UsbVolumeControlMode.values,
+              label: _volumeControlLabel,
+              hint: _l10n.volumeControlDacFallbackHint,
+              footer: _switchTile(
+                title: _l10n.volumeSmoothHandoff,
+                subtitle: _l10n.volumeSmoothHandoffDesc,
+                notifier: prefs.volumeSmoothHandoffNotifier,
+              ),
+              confirmValue: (mode) async {
+                if (mode != UsbVolumeControlMode.raw) return true;
+                return showConfirmDialog(
+                  context,
+                  _l10n.volumeControlRawConfirm,
+                );
+              },
+            ),
+            ValueListenableBuilder<ReplayGainMode>(
+              valueListenable: prefs.replayGainModeNotifier,
+              builder: (context, mode, _) {
+                return _navTile(
+                  icon: Icons.equalizer_rounded,
+                  title: _l10n.replayGain,
+                  value: _replayGainLabel(mode),
+                  onTap: () {
+                    if (viewModeNotifier.value == .bigPicture) {
+                      pushBigPictureAudioOutputSettings(
+                        context,
+                        pageKind: AudioOutputSettingsPageKind.replayGain,
+                      );
+                      return;
+                    }
+                    layersManager.pushDetail('settings', 'usb_replay_gain');
+                  },
+                );
+              },
+            ),
+            _divider(),
+            _choiceTile<UsbBitDepthMode>(
+              icon: Icons.graphic_eq_rounded,
+              title: _l10n.pcmBitDepth,
+              notifier: prefs.bitDepthModeNotifier,
+              values: UsbBitDepthMode.values,
+              label: _bitDepthModeLabel,
+            ),
+            _navTile(
+              icon: Icons.album_outlined,
+              title: _l10n.dsdMode,
+              value: _dsdModeLabel(prefs.dsdModeNotifier.value),
+              onTap: () {
+                if (viewModeNotifier.value == .bigPicture) {
+                  pushBigPictureAudioOutputSettings(
+                    context,
+                    pageKind: AudioOutputSettingsPageKind.dsdMode,
+                  );
+                  return;
+                }
+                layersManager.pushDetail('settings', 'usb_dsd_mode');
+              },
+            ),
+            _divider(),
+            _expandableTile(
+              icon: Icons.tune_rounded,
+              title: _l10n.transportBuffer,
               children: [
                 _bufferSlider(
                   title: _l10n.foregroundBuffer,
@@ -226,6 +253,10 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   min: 50,
                   max: 1000,
                   divisions: 19,
+                ),
+                _switchTile(
+                  title: _l10n.keepBackgroundActive,
+                  notifier: prefs.keepAliveInBackgroundNotifier,
                 ),
                 if (prefs.keepAliveInBackgroundNotifier.value)
                   _bufferSlider(
@@ -235,108 +266,41 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                     max: 1000,
                     divisions: 19,
                   ),
-                _hintTile(_l10n.backgroundBufferDesc),
-              ],
-            ),
-            const SizedBox(height: 18),
-            _sectionTitle(_l10n.volumeSection),
-            _settingsCard(
-              children: [
-                _choiceTile<UsbVolumeControlMode>(
-                  title: _l10n.volumeControl,
-                  notifier: prefs.volumeControlModeNotifier,
-                  values: UsbVolumeControlMode.values,
-                  label: _volumeControlLabel,
-                  // 原始数字电平=满幅直通、音量不受 app 控制，切入前确认一次
-                  confirmValue: (mode) async {
-                    if (mode != UsbVolumeControlMode.raw) return true;
-                    return showConfirmDialog(
-                      context,
-                      _l10n.volumeControlRawConfirm,
-                    );
-                  },
-                ),
-                ValueListenableBuilder<ReplayGainMode>(
-                  valueListenable: prefs.replayGainModeNotifier,
-                  builder: (context, mode, _) {
-                    return _navTile(
-                      title: _l10n.replayGain,
-                      value: _replayGainLabel(mode),
-                      onTap: () {
-                        if (viewModeNotifier.value == .bigPicture) {
-                          pushBigPictureAudioOutputSettings(
-                            context,
-                            pageKind: AudioOutputSettingsPageKind.replayGain,
-                          );
-                          return;
-                        }
-                        layersManager.pushDetail('settings', 'usb_replay_gain');
-                      },
-                    );
-                  },
-                ),
-                _choiceTile<int>(
-                  title: _l10n.dsdGainCompensation,
-                  notifier: prefs.dsdGainCompensationNotifier,
-                  values: const [-12, -9, -6, -3, 0, 3, 6],
-                  label: (value) => '$value dB',
-                ),
-                _hintTile(_l10n.dsdGainCompensationDesc),
-                ValueListenableBuilder<UsbExclusivePlaybackState>(
-                  valueListenable: usbExclusivePlaybackStateNotifier,
-                  builder: (context, exclusive, _) => _hintTile(
-                    exclusive.active &&
-                            exclusive.bitDepth == 1 &&
-                            exclusive.hardwareVolumeActive &&
-                            canAdjustUsbVolume(exclusive) &&
-                            !exclusive.hardwareVolumeFrozen
-                        ? _l10n.dsdGainCompensationAvailable
-                        : _l10n.dsdGainCompensationUnavailable,
-                  ),
-                ),
-                _mediaVolumeTile(),
-                _switchTile(
-                  title: _l10n.volumeSmoothHandoff,
-                  subtitle: _l10n.volumeSmoothHandoffDesc,
-                  notifier: prefs.volumeSmoothHandoffNotifier,
+                ListTile(
+                  title: Text(_l10n.suggestDisableBatteryOpt),
+                  subtitle: Text(_l10n.suggestDisableBatteryOptDesc),
+                  trailing: const Icon(Icons.open_in_new_rounded),
+                  onTap: openAppSettings,
                 ),
               ],
             ),
-            ValueListenableBuilder<UsbVolumeControlMode>(
-              valueListenable: prefs.volumeControlModeNotifier,
-              builder: (context, mode, _) {
-                if (mode != UsbVolumeControlMode.auto &&
-                    mode != UsbVolumeControlMode.dac) {
-                  return const SizedBox.shrink();
-                }
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
-                  child: Text(
-                    _l10n.volumeControlDacFallbackHint,
-                    style: TextStyle(
-                      color: textColor.value.withAlpha(130),
-                      fontSize: 12,
-                    ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 18),
-            _sectionTitle(_l10n.supportSection),
-            _settingsCard(
+            _expandableTile(
+              icon: Icons.info_outline_rounded,
+              title: _l10n.outputFormat,
+              initiallyExpanded: !isTooNarrow(context),
               children: [
-                _actionTile(
-                  icon: Icons.assignment_rounded,
-                  title: _l10n.generateDiagnosticsReport,
-                  subtitle: _l10n.generateDiagnosticsReportDesc,
-                  actionLabel: _generatingReport ? _l10n.generating : _l10n.generateReport,
+                if (status.vendorId != null && status.productId != null)
+                  _formatMetricRow(_l10n.usbIdLabel, [_usbIdLabel(status)]),
+                _formatSummaryTile(),
+                _transportStatus(),
+              ],
+            ),
+            _expandableTile(
+              icon: Icons.build_outlined,
+              title: _l10n.supportSection,
+              children: [
+                ListTile(
+                  title: Text(
+                    _generatingReport
+                        ? _l10n.generating
+                        : _l10n.generateDiagnosticsReport,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: _generatingReport ? null : _generateDiagnosticsReport,
                 ),
-                _actionTile(
-                  icon: Icons.tune_rounded,
-                  title: _l10n.importQuirkConfig,
-                  subtitle: _l10n.importQuirkConfigDesc,
-                  actionLabel: _l10n.importAction,
+                ListTile(
+                  title: Text(_l10n.importQuirkConfig),
+                  trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: _showImportQuirkSheet,
                 ),
               ],
@@ -347,149 +311,71 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     );
   }
 
-  Widget _deviceStatusCard(UsbAudioStatus status) {
+  Widget _expandableTile({
+    required IconData icon,
+    required String title,
+    required List<Widget> children,
+    bool initiallyExpanded = false,
+  }) {
+    return ExpansionTile(
+      initiallyExpanded: initiallyExpanded,
+      leading: Icon(icon),
+      title: Text(title),
+      iconColor: iconColor.value,
+      collapsedIconColor: iconColor.value,
+      textColor: textColor.value,
+      collapsedTextColor: textColor.value,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      children: children,
+    );
+  }
+
+  Widget _deviceStatusTile(UsbAudioStatus status) {
     return ValueListenableBuilder<UsbExclusivePlaybackState>(
       valueListenable: usbExclusivePlaybackStateNotifier,
       builder: (context, exclusive, _) {
-        final device = _activeUsbDevice(status);
-        final supported = exclusive.active || status.hasConnectedUsbAudioDevice;
-        final accent = supported ? const Color(0xFF50D890) : textColor.value;
-        final foreground = textColor.value;
-        final background = Color.alphaBlend(
-          accent.withAlpha(mainPageThemeNotifier.value == .dark ? 34 : 20),
-          menuColor.value,
-        );
-        final manufacturer = status.manufacturerName?.trim();
-        final product = status.productName?.trim();
-        final title = supported
-            ? manufacturer?.isNotEmpty == true
-                  ? manufacturer!
-                  : product?.isNotEmpty == true
-                  ? product!
-                  : device?.name ?? 'USB DAC'
-            : _l10n.unrecognizedUsbDevice;
-        final subtitle =
-            supported && product?.isNotEmpty == true && product != title
-            ? product
-            : null;
-        final statusLabel = supported ? _l10n.connected : _l10n.notConnected;
-        final linkLabel = exclusive.active
+        final connected = exclusive.active || status.hasConnectedUsbAudioDevice;
+        final name = {
+          status.manufacturerName?.trim(),
+          status.productName?.trim(),
+        }.whereType<String>().where((part) => part.isNotEmpty).join(' ');
+        final title = connected
+            ? name.isNotEmpty
+                  ? name
+                  : _activeUsbDevice(status)?.name ?? _l10n.usbExclusiveLabel
+            : _l10n.usbExclusiveLabel;
+        final state = exclusive.active
             ? _l10n.exclusivePlayback
-            : !supported
-            ? _l10n.awaitingConnection
+            : !connected
+            ? _l10n.notConnected
             : usbAudioPreferences.performanceModeNotifier.value
             ? _l10n.transportIdle
-            : _l10n.notEnabled;
+            : _l10n.connected;
 
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: accent.withAlpha(70)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.usb_rounded, color: foreground.withAlpha(170)),
-                    const SizedBox(width: 10),
-                    Text(
-                      _l10n.usbExclusiveLabel,
-                      style: TextStyle(
-                        color: foreground.withAlpha(150),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                      ),
+        return ListTile(
+          leading: const Icon(Icons.usb_rounded, size: 30),
+          title: Text(title),
+          subtitle: Text(state),
+          trailing: IconButton(
+            tooltip: _l10n.refreshUsbStatus,
+            onPressed: _refreshingStatus ? null : _refreshStatus,
+            icon: _refreshingStatus
+                ? SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: iconColor.value,
                     ),
-                    const Spacer(),
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: supported ? accent : foreground.withAlpha(100),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      statusLabel,
-                      style: TextStyle(
-                        color: foreground.withAlpha(165),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    _refreshingStatus
-                        ? SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: iconColor.value,
-                            ),
-                          )
-                        : IconButton(
-                            tooltip: _l10n.refreshUsbStatus,
-                            onPressed: _refreshStatus,
-                            icon: const Icon(Icons.refresh_rounded),
-                          ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: foreground,
-                    fontSize: 24,
-                    height: 1.05,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: foreground.withAlpha(165),
-                      fontSize: 17,
-                      height: 1.05,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 6,
-                  children: [
-                    Text(
-                      '${_l10n.outputLinkLabel} · $linkLabel',
-                      style: TextStyle(color: foreground.withAlpha(190)),
-                    ),
-                    if (status.vendorId != null && status.productId != null)
-                      Text(
-                        '${_l10n.usbIdLabel} · ${_usbIdLabel(status)}',
-                        style: TextStyle(color: foreground.withAlpha(150)),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+                  )
+                : const Icon(Icons.refresh_rounded),
           ),
         );
       },
     );
   }
 
-  Widget _transportStatusCard() {
+  Widget _transportStatus() {
     return ListenableBuilder(
       listenable: Listenable.merge([
         usbExclusivePlaybackStateNotifier,
@@ -518,125 +404,43 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
         final accent = buffering
             ? highlightTextColor.value
             : _transportHealthAccent(health);
-        final foreground = textColor.value;
-        final background = Color.alphaBlend(
-          accent.withAlpha(
-            mainPageThemeNotifier.value == .dark ? 36 : 24,
-          ),
-          menuColor.value,
-        );
-
-        return Container(
-          margin: const EdgeInsets.only(top: 12),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: accent.withAlpha(60)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _l10n.transportStatus,
-                        style: TextStyle(
-                          color: foreground,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      buffering
-                          ? _l10n.usbStreamingBuffering
-                          : _transportHealthLabel(health, _l10n),
-                      style: TextStyle(
-                        color: accent,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Flexible(
-                      flex: 4,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.bottomLeft,
-                        child: Text(
-                          '$levelMs ms',
-                          style: TextStyle(
-                            color: foreground,
-                            fontSize: 34,
-                            height: 0.95,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 3,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 3),
-                        child: Text(
-                          _l10n.bufferLevel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: foreground.withAlpha(145),
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 8,
-                    backgroundColor: foreground.withAlpha(28),
-                    valueColor: AlwaysStoppedAnimation<Color>(accent),
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(_l10n.transportStatus)),
+                  Text(
+                    buffering
+                        ? _l10n.usbStreamingBuffering
+                        : _transportHealthLabel(health, _l10n),
+                    style: TextStyle(color: accent),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _l10n.targetMs(targetMs),
-                        style: TextStyle(
-                          color: foreground.withAlpha(135),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      minimumMs != null
-                          ? _l10n.minimumMs(minimumMs)
-                          : _l10n.minimumNone,
-                      style: TextStyle(
-                        color: foreground.withAlpha(135),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(
+                value: progress,
+                color: accent,
+                backgroundColor: textColor.value.withAlpha(28),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 16,
+                runSpacing: 4,
+                children: [
+                  Text('${_l10n.bufferLevel} $levelMs ms'),
+                  Text(_l10n.targetMs(targetMs)),
+                  Text(
+                    minimumMs != null
+                        ? _l10n.minimumMs(minimumMs)
+                        : _l10n.minimumNone,
+                  ),
+                ],
+              ),
+            ],
           ),
         );
       },
@@ -690,6 +494,32 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
             );
           },
         ),
+        const SizedBox(height: 18),
+        _settingsCard(
+          children: [
+            ValueListenableBuilder<UsbExclusivePlaybackState>(
+              valueListenable: usbExclusivePlaybackStateNotifier,
+              builder: (context, exclusive, _) {
+                final available =
+                    exclusive.active &&
+                    exclusive.bitDepth == 1 &&
+                    exclusive.hardwareVolumeActive &&
+                    canAdjustUsbVolume(exclusive) &&
+                    !exclusive.hardwareVolumeFrozen;
+                return _choiceTile<int>(
+                  title: _l10n.dsdGainCompensation,
+                  subtitle: available
+                      ? _l10n.dsdGainCompensationAvailable
+                      : _l10n.dsdGainCompensationUnavailable,
+                  hint: _l10n.dsdGainCompensationDesc,
+                  notifier: prefs.dsdGainCompensationNotifier,
+                  values: const [-12, -9, -6, -3, 0, 3, 6],
+                  label: (value) => '$value dB',
+                );
+              },
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -712,15 +542,14 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   setting.save();
                 },
               ),
-            if (selectedMode != ReplayGainMode.off) ...[
+            if (selectedMode != ReplayGainMode.off)
               _choiceTile<int>(
                 title: _l10n.replayGainFallback,
+                hint: _l10n.replayGainFallbackDesc,
                 notifier: prefs.replayGainFallbackDbNotifier,
                 values: UsbAudioPreferences.replayGainFallbackDbOptions,
                 label: (value) => '$value dB',
               ),
-              _hintTile(_l10n.replayGainFallbackDesc),
-            ],
           ],
         );
       },
@@ -773,14 +602,14 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
 
   Widget _switchTile({
     required String title,
-    required String subtitle,
+    String? subtitle,
     required ValueNotifier<bool> notifier,
   }) {
     return ListTile(
       title: Text(title),
-      subtitle: Text(subtitle),
+      subtitle: subtitle == null ? null : Text(subtitle),
       trailing: SizedBox(
-        width: 52,
+        width: 50,
         child: MySwitch(
           valueNotifier: notifier,
           onToggleCallBack: setting.save,
@@ -790,20 +619,31 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
   }
 
   Widget _navTile({
+    IconData? icon,
     required String title,
+    String? subtitle,
     required String value,
     required VoidCallback onTap,
   }) {
     return ListTile(
-      title: Text(title),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      leading: icon == null ? null : Icon(icon),
+      title: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 10,
         children: [
-          Text(value, style: TextStyle(color: textColor.value.withAlpha(150))),
-          const SizedBox(width: 6),
-          const Icon(Icons.chevron_right_rounded),
+          Text(title),
+          Text(
+            value,
+            style: TextStyle(
+              color: textColor.value.withAlpha(170),
+              fontSize: 14,
+            ),
+          ),
         ],
       ),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      trailing: const Icon(Icons.chevron_right_rounded),
       onTap: onTap,
     );
   }
@@ -817,9 +657,11 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
           builder: (context, exclusive, _) {
             if (!exclusive.active) {
               return SharedAudioOutputBuilder(
-                active: viewModeNotifier.value == .bigPicture ||
+                active:
+                    viewModeNotifier.value == .bigPicture ||
                     isTooNarrow(context) ||
-                    (!settingsVisibleNotifier.value && audioOutputVisibleNotifier.value),
+                    (!settingsVisibleNotifier.value &&
+                        audioOutputVisibleNotifier.value),
                 builder: (context, playback, outputInfo) {
                   final source = outputInfo['source'] is Map
                       ? (outputInfo['source'] as Map).cast<String, Object?>()
@@ -833,39 +675,31 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   final sourceBits = source['validBits'] is num
                       ? (source['validBits'] as num).toInt()
                       : null;
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (song != null) ...[
-                          _formatMetricRow(_l10n.sourceFile, [
-                            _sourceFormatLabel(song),
-                            sourceSampleRate != null && sourceSampleRate > 0
-                                ? formatSampleRate(sourceSampleRate, _l10n)
-                                : _l10n.outputNotMeasured,
-                            if (sourceChannels != null && sourceChannels > 0)
-                              '$sourceChannels ch',
-                            if (song.isDsd)
-                              '1-bit'
-                            else if (sourceBits != null && sourceBits > 0)
-                              '$sourceBits-bit',
-                          ]),
-                          const SizedBox(height: 24),
-                        ],
-                        _formatMetricRow(_l10n.playerOutput, [
-                          formatSharedPlayerOutput(playback, _l10n),
+                  return Column(
+                    children: [
+                      if (song != null)
+                        _formatMetricRow(_l10n.sourceFile, [
+                          _sourceFormatLabel(song),
+                          sourceSampleRate != null && sourceSampleRate > 0
+                              ? formatSampleRate(sourceSampleRate, _l10n)
+                              : _l10n.outputNotMeasured,
+                          if (sourceChannels != null && sourceChannels > 0)
+                            '$sourceChannels ch',
+                          if (song.isDsd)
+                            '1-bit'
+                          else if (sourceBits != null && sourceBits > 0)
+                            '$sourceBits-bit',
                         ]),
-                        const SizedBox(height: 12),
-                        _formatMetricRow(_l10n.deviceLabel, [
-                          formatSharedOutputDevice(outputInfo, _l10n),
-                        ]),
-                        const SizedBox(height: 12),
-                        _formatMetricRow(_l10n.outputMode, [
-                          _l10n.sharedOutputMode,
-                        ]),
-                      ],
-                    ),
+                      _formatMetricRow(_l10n.playerOutput, [
+                        formatSharedPlayerOutput(playback, _l10n),
+                      ]),
+                      _formatMetricRow(_l10n.deviceLabel, [
+                        formatSharedOutputDevice(outputInfo, _l10n),
+                      ]),
+                      _formatMetricRow(_l10n.outputMode, [
+                        _l10n.sharedOutputMode,
+                      ]),
+                    ],
                   );
                 },
               );
@@ -876,30 +710,33 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
             final rate = exclusive.sampleRate;
             final sourceRate = dop || native ? rate : song?.samplerate ?? rate;
             final sourceDepth = exclusive.sourceBitDepth;
-            final outputDepth = dop ? 24 : native ? 1 : exclusive.usbBitDepth;
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _formatMetricRow(_l10n.sourceFile, [
-                    _sourceFormatLabel(song),
-                    formatSampleRate(sourceRate, _l10n),
-                    if (sourceDepth != null && sourceDepth > 0)
-                      '$sourceDepth-bit',
-                  ]),
-                  const SizedBox(height: 24),
-                  _formatMetricRow(_l10n.dacEndpoint, [
-                    native ? 'Native' : dop ? 'DoP' : 'PCM',
-                    formatSampleRate(
-                      dop && rate != null ? rate ~/ 16 : rate,
-                      _l10n,
-                    ),
-                    if (outputDepth != null && outputDepth > 0)
-                      '$outputDepth-bit',
-                  ]),
-                ],
-              ),
+            final outputDepth = dop
+                ? 24
+                : native
+                ? 1
+                : exclusive.usbBitDepth;
+            return Column(
+              children: [
+                _formatMetricRow(_l10n.sourceFile, [
+                  _sourceFormatLabel(song),
+                  formatSampleRate(sourceRate, _l10n),
+                  if (sourceDepth != null && sourceDepth > 0)
+                    '$sourceDepth-bit',
+                ]),
+                _formatMetricRow(_l10n.dacEndpoint, [
+                  native
+                      ? 'Native'
+                      : dop
+                      ? 'DoP'
+                      : 'PCM',
+                  formatSampleRate(
+                    dop && rate != null ? rate ~/ 16 : rate,
+                    _l10n,
+                  ),
+                  if (outputDepth != null && outputDepth > 0)
+                    '$outputDepth-bit',
+                ]),
+              ],
             );
           },
         );
@@ -908,43 +745,26 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
   }
 
   Widget _formatMetricRow(String label, List<String> values) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: textColor.value.withAlpha(145),
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: TextStyle(color: textColor.value.withAlpha(170))),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                for (final value in values)
+                  Text(value, textAlign: TextAlign.end),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            for (var index = 0; index < values.length; index++) ...[
-              Expanded(
-                // DSD128 / 352.8 kHz 之类的长值超出列宽时整体缩小，不省略截断
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    values[index],
-                    maxLines: 1,
-                    style: TextStyle(
-                      color: textColor.value.withAlpha(220),
-                      fontSize: 22,
-                      height: 1.05,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-              if (index != values.length - 1) const SizedBox(width: 12),
-            ],
-          ],
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1016,54 +836,6 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     } on Error catch (error) {
       if (!error.toString().contains('LateInitializationError')) rethrow;
     }
-  }
-
-  Widget _noticeTile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required String actionLabel,
-    required VoidCallback onTap,
-  }) {
-    return ListTile(
-      leading: _iconBox(icon, const Color(0xFFFF6868), compact: true),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: TextButton(
-        onPressed: onTap,
-        style: TextButton.styleFrom(foregroundColor: highlightTextColor.value),
-        child: Text(actionLabel),
-      ),
-    );
-  }
-
-  Widget _actionTile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required String actionLabel,
-    required VoidCallback? onTap,
-  }) {
-    return ListTile(
-      leading: _iconBox(icon, highlightTextColor.value, compact: true),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: TextButton(
-        onPressed: onTap,
-        style: TextButton.styleFrom(foregroundColor: highlightTextColor.value),
-        child: Text(actionLabel),
-      ),
-    );
-  }
-
-  Widget _hintTile(String text) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-      child: Text(
-        text,
-        style: TextStyle(color: textColor.value.withAlpha(130), fontSize: 12),
-      ),
-    );
   }
 
   Widget _bufferSlider({
@@ -1161,6 +933,10 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
   }
 
   Widget _choiceTile<T>({
+    IconData? icon,
+    String? subtitle,
+    String? hint,
+    Widget? footer,
     required String title,
     required ValueNotifier<T> notifier,
     required List<T> values,
@@ -1170,24 +946,18 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     return ValueListenableBuilder<T>(
       valueListenable: notifier,
       builder: (context, value, _) {
-        return ListTile(
-          title: Text(title),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label(value),
-                style: TextStyle(color: textColor.value.withAlpha(150)),
-              ),
-              const SizedBox(width: 6),
-              const Icon(Icons.chevron_right_rounded),
-            ],
-          ),
+        return _navTile(
+          icon: icon,
+          title: title,
+          subtitle: subtitle,
+          value: label(value),
           onTap: () => _showChoiceSheet<T>(
             title: title,
             notifier: notifier,
             values: values,
             label: label,
+            hint: hint,
+            footer: footer,
             confirmValue: confirmValue,
           ),
         );
@@ -1196,6 +966,8 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
   }
 
   void _showChoiceSheet<T>({
+    String? hint,
+    Widget? footer,
     required String title,
     required ValueNotifier<T> notifier,
     required List<T> values,
@@ -1218,6 +990,7 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   title,
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
+                subtitle: hint == null ? null : Text(hint),
               ),
               for (final value in values)
                 ValueListenableBuilder<T>(
@@ -1246,24 +1019,11 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                     );
                   },
                 ),
+              if (footer != null) ...[_divider(), footer],
             ],
           ),
         );
       },
-    );
-  }
-
-  Widget _iconBox(IconData icon, Color color, {bool compact = false}) {
-    final size = compact ? 34.0 : 42.0;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: color.withAlpha(30),
-        borderRadius: BorderRadius.circular(compact ? 10 : 13),
-        border: Border.all(color: color.withAlpha(90)),
-      ),
-      child: Icon(icon, color: color, size: compact ? 18 : 22),
     );
   }
 
