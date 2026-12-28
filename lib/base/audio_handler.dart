@@ -297,7 +297,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     });
 
     _player.stream.completed.listen((completed) async {
-      if (_suppressPlayerCompleted) {
+      if (_suppressPlayerCompleted || _usbExclusiveActive || loadingSong) {
         return;
       }
       if (completed) {
@@ -493,11 +493,12 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
   void _handleUsbAudioEvent() {
     final event = usbAudioEventNotifier.value;
-    if (event?.type != UsbAudioDeviceEventType.removed ||
-        event?.deviceId != _usbAudioDeviceId ||
-        !_usbExclusiveActive) {
-      return;
+    if (event == null || event.type != UsbAudioDeviceEventType.removed) return;
+    // 等待云端数据时旧独占会话可能已经停下，拔出后不能自动从扬声器起播。
+    if (loadingSong && !event.status.hasConnectedUsbAudioDevice) {
+      updateIsPlaying(false);
     }
+    if (event.deviceId != _usbAudioDeviceId || !_usbExclusiveActive) return;
     final position = _usbExclusivePosition;
     updateIsPlaying(false);
     updatePlaybackState(postion: position);
@@ -640,6 +641,8 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
   void _handleUsbExclusiveState() {
     final state = usbExclusivePlaybackStateNotifier.value;
+    final previousTrack = loadingSong && state.playbackId != 'load-$_loadGeneration';
+    if (previousTrack && state.active) return;
     final wasActive = _usbExclusiveActive;
     final interruptedPosition = trustedUsbExclusivePosition(
       current: _usbExclusivePosition,
@@ -686,15 +689,19 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       return;
     }
 
+    // 切歌中旧曲的结束或中断不能再次跳歌，或把新曲切回共享输出。
+    if (previousTrack) return;
     if (wasActive && state.message?.contains('completed') == true) {
       logger.output("usb exclusive completed -> auto advance");
       debugPrint("usb exclusive completed -> auto advance");
       // 对齐共享路径 completed 分支的语义：单曲循环重载当前曲、睡眠定时器播完暂停
       final needPauseTmp = needPause;
+      final generation = _loadGeneration;
       unawaited(() async {
         while (Loader.busy) {
           await Future.delayed(Duration(milliseconds: 50));
         }
+        if (generation != _loadGeneration) return;
         if (playModeNotifier.value == 2) {
           // repeat
           await load();
@@ -803,7 +810,6 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     final generation = _loadGeneration;
     _sharedPlaybackError = null;
     _sharedPlaybackOpenFailed = false;
-    final shouldPlay = isPlayingNotifier.value;
     if (currentSong.cacheExist) {
       final resource = await usbAudioService.prepareSharedFlacPlayback(
         playerHandle: await _player.handle,
@@ -816,7 +822,9 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
         outputUserVolume(active: false, requested: volumeNotifier.value),
         establishBaseline: true,
       );
-      if (shouldPlay) await _player.play();
+      if (generation == _loadGeneration && isPlayingNotifier.value) {
+        await _player.play();
+      }
       return;
     }
     String? resource;
@@ -895,7 +903,9 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       outputUserVolume(active: false, requested: volumeNotifier.value),
       establishBaseline: true,
     );
-    if (shouldPlay) await _player.play();
+    if (generation == _loadGeneration && isPlayingNotifier.value) {
+      await _player.play();
+    }
   }
 
   /// 独占播放中途意外中断时切换到共享输出并恢复位置，但保持暂停。
@@ -1213,9 +1223,11 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
   void singlePlay(MyAudioMetadata song) async {
     if (insert2Next(song)) {
-      await skipToNext();
+      currentIndex = (currentIndex + 1) % playQueue.length;
+      await load(playWhenReady: true);
+    } else {
+      await play();
     }
-    play();
   }
 
   Future<void> setPlayQueue(
@@ -1234,8 +1246,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
         (playModeNotifier.value == 2 && audioHandler._tmpPlayMode == 1)) {
       shuffle();
     }
-    await audioHandler.load();
-    audioHandler.play();
+    await load(playWhenReady: true);
 
     saveAllStates();
   }
@@ -1484,14 +1495,15 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     await BackgroundTaskService.end(token);
   }
 
-  Future<void> load({Duration? start}) async {
+  Future<void> load({Duration? start, bool playWhenReady = false}) async {
+    final generation = ++_loadGeneration;
     // iOS only: request background execution time for the lyrics fetch,
     // stream ping, player open and buffering below.
     await _beginLoadGrace();
+    if (generation != _loadGeneration || playQueue.isEmpty) return;
 
     _cancelVolumeRamp();
     _cancelOutputGainRamp();
-    final generation = ++_loadGeneration;
     final previousSong = currentSongNotifier.value;
     final previousNext = previousSong == null
         ? null
@@ -1518,6 +1530,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     final currentSong = playQueue[currentIndex];
 
     loadingSong = true;
+    if (playWhenReady) unawaited(updateIsPlaying(true));
 
     unawaited(library.supplementReplayGainForPlayback(currentSong));
     // 歌词/封面色可能走网络：不阻塞切歌，先更新当前曲目并继续起播，
@@ -1553,7 +1566,9 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
           }),
     );
 
-    final replacingUsbExclusive = _usbExclusiveActive;
+    // 未缓存的云端曲目需要等下载。先停旧写线程，保留原生会话供新曲复用。
+    final waitingForCloud = sourceType != .local && !currentSong.cacheExist;
+    final replacingUsbExclusive = _usbExclusiveActive && !waitingForCloud;
     currentLyricsIndexNotifier.value = -1;
     lyricsActiveIndicesNotifier.value = const [];
     _lastWidgetLyricsActive = '-1';
@@ -1567,6 +1582,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     try {
       if (!replacingUsbExclusive) {
         await _stopExclusiveIntentionally();
+        if (generation != _loadGeneration) return;
         _usbExclusiveActive = false;
         _usbExclusivePosition = Duration.zero;
       }
@@ -1587,6 +1603,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       }
       if (openedExclusive) {
         await _stopPlayerForUsbExclusive();
+        if (generation != _loadGeneration) return;
         // 记住播放位置：独占链路用 seek 恢复起播位置（seek 内部处理独占分支）
         if (start != null && start > Duration.zero) {
           await seek(start);
@@ -1597,6 +1614,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       } else {
         if (replacingUsbExclusive) {
           await _stopExclusiveIntentionally();
+          if (generation != _loadGeneration) return;
           _usbExclusiveActive = false;
           _usbExclusivePosition = Duration.zero;
         }
@@ -1625,6 +1643,8 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
         _sharedPlaybackError = error.toString();
       }
       _player.stop();
+      await updateIsPlaying(false);
+      if (generation != _loadGeneration) return;
       logger.output("[${currentSong.title}] $error");
     }
 
@@ -1637,6 +1657,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       _superLyric.reset();
       unawaited(_superLyric.sendStop());
     }
+    if (isPlayingNotifier.value) _startPositionTimer();
     updatePlaybackState(postion: startPosition);
     _prefetchNextSongCache();
     if (start == null) _positionState.writeAsString('0');
@@ -1684,7 +1705,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
   Future<bool> _tryOpenUsbExclusive(
     MyAudioMetadata song, {
-    int? generation,
+    required int generation,
     bool replaceActive = false,
   }) async {
     if (!_shouldTryUsbExclusive(song)) {
@@ -1700,6 +1721,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     }
 
     final capability = await usbAudioService.getExclusiveCapabilities();
+    if (generation != _loadGeneration) return false;
     var exclusiveCapability = capability;
     if (exclusiveCapability.available &&
         !exclusiveCapability.permissionGranted) {
@@ -1735,6 +1757,11 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       return false;
     }
 
+    if (generation != _loadGeneration) return false;
+    if (sourceType != .local && !song.cacheExist && _player.state.playing) {
+      await _stopPlayerForUsbExclusive();
+      if (generation != _loadGeneration) return false;
+    }
     final filePath = await _exclusivePlayablePath(song, generation: generation);
     if (filePath == null) {
       return false;
@@ -1742,7 +1769,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     // .part 表示缓存还在下载中，走流式独占（引擎按增长中的文件读取）
     final streaming = filePath.endsWith('.part');
 
-    if (generation != null && generation != _loadGeneration) {
+    if (generation != _loadGeneration) {
       // 权限弹窗/路径解析期间用户已切到别的歌，放弃启动独占
       return false;
     }
@@ -1760,7 +1787,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     final previousOutputGain = _appliedOutputGain;
     _appliedOutputGain = transition.appliedGain;
     final request = UsbExclusivePlaybackRequest(
-      playbackId: 'load-${generation ?? _loadGeneration}',
+      playbackId: 'load-$generation',
       filePath: filePath,
       title: getTitle(song),
       sourceFormat: _normalizedExclusiveFormat(song),
@@ -1798,6 +1825,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       }
     }
 
+    if (generation != _loadGeneration) return false;
     if (!state.active) {
       _appliedOutputGain = previousOutputGain;
       _restoreSharedVolume();
@@ -1912,7 +1940,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       return null;
     }
 
-    final partPath = '${song.cachePath!}.part';
+    final part = File('${song.cachePath!}.part');
     // 起播水位：约 10 秒的数据量（码率未知按 2 Mbps 估算）
     final bytesPerSecond =
         ((song.bitrate ?? 0) > 0 ? song.bitrate! : 2000) * 1000 ~/ 8;
@@ -1937,8 +1965,8 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       if (song.cacheExist && song.cachePath != null) {
         return song.cachePath; // 等待期间下载已完成
       }
-      final part = File(partPath);
-      final size = part.existsSync() ? part.lengthSync() : 0;
+      // 下载器可能正把临时文件改名，一次读取文件状态，避免两次查询之间文件消失。
+      final size = math.max(0, part.statSync().size);
       // 水位够且下载速度跟得上播放（一轮 200ms 内至少推进等量数据）才起播；
       // 必须有一次真实的增量测量，避免把上次中断的 .part 残留当成有效水位
       if (lastSize >= 0 &&
@@ -1950,7 +1978,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
         debugPrint(
           "usb exclusive streaming start:part=$size bytes, watermark=$startBytes",
         );
-        return partPath;
+        return part.path;
       }
       lastSize = size;
       await Future.delayed(Duration(milliseconds: 200));
@@ -2107,6 +2135,10 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
   @override
   Future<void> play() async {
     if (playQueue.isEmpty) return;
+    if (loadingSong) {
+      await updateIsPlaying(true);
+      return;
+    }
     if (_usbExclusiveActive) {
       debugPrint(
         "usb exclusive resume requested: playing=${isPlayingNotifier.value}, position=${_usbExclusivePosition.inMilliseconds}",
@@ -2125,9 +2157,15 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       return;
     }
 
+    final generation = _loadGeneration;
     final currentSong = playQueue[currentIndex];
     await updateIsPlaying(true);
-    final openedExclusive = await _tryOpenUsbExclusive(currentSong);
+    if (generation != _loadGeneration) return;
+    final openedExclusive = await _tryOpenUsbExclusive(
+      currentSong,
+      generation: generation,
+    );
+    if (generation != _loadGeneration) return;
     if (openedExclusive) {
       await _stopPlayerForUsbExclusive();
       unawaited(_superLyric.publishAt(_usbExclusivePosition));
@@ -2137,6 +2175,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     }
 
     await _applyUsbOutputForSong(currentSong);
+    if (generation != _loadGeneration) return;
     _player.play();
     _scheduleOutputGainRamp();
 
@@ -2176,6 +2215,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
   @override
   Future<void> stop() async {
+    ++_loadGeneration;
     loadingSong = false;
     await _endLoadGrace();
     await _endStallGrace();

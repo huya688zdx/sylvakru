@@ -20,6 +20,7 @@ import android.os.Process
 import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -613,15 +614,22 @@ class UsbExclusiveAudioEngine(
             return failStart("USB permission is required before exclusive playback.")
         }
 
-        val filePath = arguments["filePath"] as? String
+        val requestedPath = arguments["filePath"] as? String
         val sourceFormat = (arguments["sourceFormat"] as? String)
             ?.lowercase(Locale.ROOT)
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-        if (filePath.isNullOrBlank()) {
+        if (requestedPath.isNullOrBlank()) {
             return failStart("Exclusive playback requires a local audio file path.")
         }
 
+        // 缓存可能在 Flutter 达到起播水位后、打开 DAC 前完成改名。
+        val requestedStream = arguments["streaming"] == true && requestedPath.endsWith(".part")
+        val filePath = if (requestedStream && !File(requestedPath).exists()) {
+            requestedPath.removeSuffix(".part")
+        } else {
+            requestedPath
+        }
         val file = File(filePath)
         if (!file.exists()) {
             return failStart("Exclusive playback file does not exist: $filePath")
@@ -637,7 +645,7 @@ class UsbExclusiveAudioEngine(
 
         // 流式独占：file 是仍在下载增长的 .part 文件，下载完成时会被改名为正式
         // 缓存名（已打开的 fd 不受影响）。数据没跟上时按"暂停"处理，绝不断流爆音。
-        val streaming = arguments["streaming"] == true
+        val streaming = requestedStream && filePath == requestedPath
         // 流式独占的完整文件大小估算：让 GrowingFileDataSource.getSize() 返回它，
         // MediaExtractor 才能对增长中的 .part 正确 seek（0 表示未知，退回旧的 -1）
         val streamTotalBytes = (arguments["totalBytes"] as? Number)?.toLong() ?: 0L
@@ -1243,7 +1251,7 @@ class UsbExclusiveAudioEngine(
                     request,
                     isDsd,
                 )
-                previous?.onComplete(false)
+                previous?.onComplete?.invoke(false)
                 UsbDiagnostics.i(tag, "USB volume request coalesced into the pending target.")
                 false
             } else {
@@ -1435,7 +1443,7 @@ class UsbExclusiveAudioEngine(
         }
         pendingPreservedPcmVerification = null
         synchronized(volumeCommandLock) {
-            pendingVolumeRequest?.onComplete(false)
+            pendingVolumeRequest?.onComplete?.invoke(false)
             pendingVolumeRequest = null
             pendingVolumeRequestUpdatedAtMs = null
         }
@@ -3650,7 +3658,15 @@ class UsbExclusiveAudioEngine(
 
         try {
             if (streaming) {
-                dataSource = GrowingFileDataSource(file, RandomAccessFile(file, "r"), totalBytes)
+                // 配置时钟和硬件音量期间也可能完成下载。打开正式文件后原路径消失，
+                // GrowingFileDataSource 会按已完成文件的真实长度读取。
+                val input = try {
+                    RandomAccessFile(file, "r")
+                } catch (error: FileNotFoundException) {
+                    if (file.exists()) throw error
+                    RandomAccessFile(file.path.removeSuffix(".part"), "r")
+                }
+                dataSource = GrowingFileDataSource(file, input, totalBytes)
                 extractor.setDataSource(dataSource)
             } else {
                 extractor.setDataSource(file.absolutePath)
@@ -5757,7 +5773,9 @@ class UsbExclusiveAudioEngine(
             // 下载中文件无法完整探测：按扩展名放行系统可流式解码的有损容器（mp3/m4a/ogg 等），
             // 与 FLAC 流式独占同等对待；wv/ape 等系统不支持的不会以 .part 走到这里。
             val ext = effective.substringAfterLast('.', "")
-            return ext in streamableLossyExts
+            // 云端缓存文件名是曲目 ID 的摘要，没有媒体扩展名。
+            return (sourceFormat != null && sourceFormat in streamableLossyExts) ||
+                ext in streamableLossyExts
         }
         // 完整 WavPack 由 libwavpack 解码（系统 MediaCodec 不支持）：能打开的
         // PCM 1-2 声道非浮点文件放行独占，浮点/DSD 封装等回退共享输出

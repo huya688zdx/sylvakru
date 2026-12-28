@@ -74,6 +74,7 @@ void main() {
     app.isNotStreamSource = false;
     await logger.init();
     await library_data.loadLibrary();
+    library_data.library = library_data.Library();
   });
 
   setUp(() {
@@ -81,6 +82,7 @@ void main() {
   });
 
   tearDownAll(() async {
+    await library_data.library.close();
     await appSupportDirectory.delete(recursive: true);
   });
 

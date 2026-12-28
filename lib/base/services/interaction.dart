@@ -1001,8 +1001,7 @@ void showPlayQueueItemOptions(
                     audioHandler.play();
                   } else {
                     audioHandler.currentIndex = index;
-                    await audioHandler.load();
-                    audioHandler.play();
+                    await audioHandler.load(playWhenReady: true);
                   }
                 },
               ),

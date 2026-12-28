@@ -254,8 +254,7 @@ class PlayQueuePageState extends State<PlayQueuePage> {
                           ? IconButton(
                               onPressed: () async {
                                 audioHandler.currentIndex = index;
-                                await audioHandler.load();
-                                await audioHandler.play();
+                                await audioHandler.load(playWhenReady: true);
                               },
                               icon: Icon(
                                 Icons.play_arrow_rounded,

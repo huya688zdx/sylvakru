@@ -211,8 +211,7 @@ class PlayQueueSheetState extends State<PlayQueueSheet> {
                         visualDensity: VisualDensity(vertical: -4),
                         onTap: () async {
                           audioHandler.currentIndex = index;
-                          await audioHandler.load();
-                          audioHandler.play();
+                          await audioHandler.load(playWhenReady: true);
                         },
 
                         trailing: IconButton(
