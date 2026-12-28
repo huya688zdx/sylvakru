@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sylvakru/base/audio_handler.dart';
 import 'package:sylvakru/base/services/lyric.dart';
 import 'package:sylvakru/base/widgets/lyric_list_view.dart';
 
@@ -25,5 +26,16 @@ void main() {
       find.descendant(of: find.byType(ShaderMask), matching: find.text('乙')),
       findsOneWidget,
     );
+    isPlayingNotifier.value = true;
+    addTearDown(() => isPlayingNotifier.value = false);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      find.descendant(of: find.byType(ShaderMask), matching: find.text('丙')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ShaderMask), findsNothing);
+    expect(tester.binding.transientCallbackCount, 0);
   });
 }

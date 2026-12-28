@@ -700,6 +700,7 @@ class _PortraitLyricsPageState extends State<PortraitLyricsPage>
                                 return;
                               }
                               currentSong.lyricsTimeOffset -= 100;
+                              lyricsTimingNotifier.value++;
 
                               saving = true;
                               await library.updateLyricsTimeOffset(currentSong);
@@ -723,6 +724,7 @@ class _PortraitLyricsPageState extends State<PortraitLyricsPage>
                                 return;
                               }
                               currentSong.lyricsTimeOffset += 100;
+                              lyricsTimingNotifier.value++;
 
                               saving = true;
                               await library.updateLyricsTimeOffset(currentSong);

@@ -2263,7 +2263,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       if (isPlayingNotifier.value) {
         unawaited(_superLyric.publishAt(state.position));
       }
-      updateLyricsNotifier.value++;
+      lyricsTimingNotifier.value++;
       updatePlaybackState(postion: state.position);
       return;
     }
@@ -2274,7 +2274,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     if (isPlayingNotifier.value) {
       unawaited(_superLyric.publishAt(position));
     }
-    updateLyricsNotifier.value++;
+    lyricsTimingNotifier.value++;
     _positionState.writeAsString(getPosition().inMilliseconds.toString());
   }
 

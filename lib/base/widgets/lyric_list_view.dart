@@ -19,6 +19,8 @@ final lyricsFontWeightNotifier = ValueNotifier(FontWeight.bold);
 final lyricWaveEnabledNotifier = ValueNotifier(true);
 
 final updateLyricsNotifier = ValueNotifier(0);
+// 跳转和偏移调整只影响歌词时序，不需要重建封面、播放控件和输出面板。
+final lyricsTimingNotifier = ValueNotifier(0);
 
 /// Delayed-signal wave behind the Apple-Music-style staggered line motion:
 /// the viewport spring glides rigidly, and each row additionally hangs
@@ -353,12 +355,14 @@ class LyricsListViewState extends State<LyricsListView>
     WidgetsBinding.instance.addObserver(this);
     lines = widget.lines;
     currentLyricsIndexNotifier.addListener(scroll2CurrentIndex);
+    lyricsTimingNotifier.addListener(_jumpToCurrentLine);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     currentLyricsIndexNotifier.removeListener(scroll2CurrentIndex);
+    lyricsTimingNotifier.removeListener(_jumpToCurrentLine);
 
     _endWave();
     _glideTicker?.dispose();
@@ -386,16 +390,15 @@ class LyricsListViewState extends State<LyricsListView>
     }
   }
 
+  void _jumpToCurrentLine() {
+    if (!mounted || currentLyricsIndexNotifier.value == -1) return;
+    jump = true;
+    scroll2CurrentIndex();
+  }
+
   @override
   Widget build(BuildContext context) {
-    // scrolling to current index while resizing
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || currentLyricsIndexNotifier.value == -1) {
-        return;
-      }
-      jump = true;
-      scroll2CurrentIndex();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToCurrentLine());
     return LayoutBuilder(
       builder: (context, constraints) {
         final parentHeight = constraints.maxHeight; // height of the parent
@@ -553,10 +556,10 @@ class LyricLineWidget extends StatelessWidget {
                   children: [
                     if (isCurrent && isKaraoke)
                       ValueListenableBuilder(
-                        valueListenable: updateLyricsNotifier,
+                        valueListenable: lyricsTimingNotifier,
                         builder: (context, value, child) {
                           return KaraokeText(
-                            key: UniqueKey(),
+                            key: ValueKey((line, value)),
                             line: line,
                             position: audioHandler.getPosition(),
                             fontSize: fontSize,
@@ -637,40 +640,43 @@ class KaraokeTextState extends State<KaraokeText>
     with SingleTickerProviderStateMixin {
   late final Ticker ticker;
 
-  Duration displayPosition = Duration.zero;
-  DateTime lastSyncTime = DateTime.now();
+  late Duration _position;
+  Duration _lastTick = Duration.zero;
+  int _firstUnfinished = 0;
 
   late final List<ValueNotifier<double>> _progress;
-  late Color textColor;
+  Color get textColor => widget.isDesktopLyrics
+      ? Colors.white
+      : viewModeNotifier.value == .mini
+      ? miniViewHighlightTextColor.value
+      : lyricsPageHighlightTextColor.value;
 
-  void _updateProgress() {
-    final position =
-        displayPosition +
-        Duration(
-          milliseconds: currentSongNotifier.value?.lyricsTimeOffset ?? 0,
-        );
+  void _updateProgress(Duration elapsed) {
+    _position += elapsed - _lastTick;
+    _lastTick = elapsed;
     final tokens = widget.line.tokens;
-    for (var i = 0; i < tokens.length; i++) {
+    for (var i = _firstUnfinished; i < tokens.length; i++) {
       final start = tokens[i].start;
       final end = tokens[i].end ?? start;
-      _progress[i].value = position <= start
+      _progress[i].value = _position <= start
           ? 0
-          : position >= end
+          : _position >= end
           ? 1
-          : (position - start).inMicroseconds / (end - start).inMicroseconds;
+          : (_position - start).inMicroseconds / (end - start).inMicroseconds;
+      if (i == _firstUnfinished && _progress[i].value == 1) {
+        _firstUnfinished++;
+      }
     }
+    // 间奏期间保留末字高亮，整句完成后不再请求动画帧。
+    if (_firstUnfinished == tokens.length && ticker.isActive) ticker.stop();
   }
 
   void _playStateListener() {
-    if (isPlayingNotifier.value) {
-      lastSyncTime = DateTime.now();
-      if (!ticker.isActive) {
-        ticker.start();
-      }
-    } else {
-      if (ticker.isActive) {
-        ticker.stop();
-      }
+    if (!isPlayingNotifier.value) {
+      if (ticker.isActive) ticker.stop();
+    } else if (!ticker.isActive && _firstUnfinished < _progress.length) {
+      _lastTick = Duration.zero;
+      ticker.start();
     }
   }
 
@@ -678,31 +684,16 @@ class KaraokeTextState extends State<KaraokeText>
   void initState() {
     super.initState();
 
-    displayPosition = widget.position;
+    _position = widget.position +
+        Duration(milliseconds: currentSongNotifier.value?.lyricsTimeOffset ?? 0);
     _progress = List.generate(
       widget.line.tokens.length,
       (_) => ValueNotifier<double>(0),
     );
-    _updateProgress();
-    ticker = createTicker((_) {
-      final now = DateTime.now();
-
-      displayPosition += now.difference(lastSyncTime);
-      lastSyncTime = now;
-      _updateProgress();
-    });
-
+    ticker = createTicker(_updateProgress);
+    _updateProgress(Duration.zero);
     isPlayingNotifier.addListener(_playStateListener);
-
-    if (isPlayingNotifier.value) {
-      ticker.start();
-    }
-
-    textColor = widget.isDesktopLyrics
-        ? Colors.white
-        : viewModeNotifier.value == .mini
-        ? miniViewHighlightTextColor.value
-        : lyricsPageHighlightTextColor.value;
+    _playStateListener();
   }
 
   @override
