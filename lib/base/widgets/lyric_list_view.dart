@@ -752,13 +752,16 @@ class KaraokeTextState extends State<KaraokeText>
           } else if (value == 1) {
             word = child!;
           } else {
-            word = ShaderMask(
-              blendMode: BlendMode.srcIn,
-              shaderCallback: (bounds) => LinearGradient(
-                colors: [textColor, textColor.withAlpha(128)],
-                stops: [value, value],
-              ).createShader(bounds),
-              child: child,
+            // 隔离逐帧变化的遮罩，避免把整行文字和翻译一起重绘。
+            word = RepaintBoundary(
+              child: ShaderMask(
+                blendMode: BlendMode.srcIn,
+                shaderCallback: (bounds) => LinearGradient(
+                  colors: [textColor, textColor.withAlpha(128)],
+                  stops: [value, value],
+                ).createShader(bounds),
+                child: child,
+              ),
             );
           }
           if (!widget.isDesktopLyrics) return word;
