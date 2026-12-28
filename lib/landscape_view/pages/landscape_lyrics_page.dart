@@ -20,6 +20,7 @@ import 'package:sylvakru/base/widgets/seekbar.dart';
 import 'package:sylvakru/base/my_audio_metadata.dart';
 import 'package:sylvakru/base/utils/metadata_utils.dart';
 import 'package:sylvakru/base/widgets/scrolling_title.dart';
+import 'package:sylvakru/l10n/generated/app_localizations.dart';
 
 class LandscapeLyricsPage extends StatefulWidget {
   const LandscapeLyricsPage({super.key});
@@ -76,13 +77,29 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
       listenable: Listenable.merge([currentSongNotifier, updateLyricsNotifier]),
       builder: (context, child) {
         final currentSong = currentSongNotifier.value;
-        final coverArtSize = min(
-          pageWidth * (isMobile ? 0.32 : 0.28),
-          pageHight * (isMobile ? 0.6 : 0.55),
-        );
+        final lyrics = currentSong?.parsedLyrics;
+        final phone = isMobile && pageHight < 600;
+        final coverOnly =
+            phone &&
+            (lyrics == null ||
+                lyrics.lines.isEmpty ||
+                (lyrics.lines.length == 1 &&
+                    lyrics.lines.first.text ==
+                        AppLocalizations.of(context).noLyrics));
+        final coverArtSize = phone
+            ? min(pageWidth * 0.4, pageHight * (coverOnly ? 0.76 : 0.65))
+            : min(
+                pageWidth * (isMobile ? 0.32 : 0.28),
+                pageHight * (isMobile ? 0.6 : 0.55),
+              );
 
         // 矮屏的封面很窄，为胶囊和控制区保留独立宽度。
         final panelWidth = max(coverArtSize, min(272.0, pageWidth * 0.4));
+        final outputChip = ValueListenableBuilder(
+          valueListenable: lyricsPageForegroundColor.valueNotifier,
+          builder: (context, value, child) =>
+              AudioOutputChip(song: currentSong, color: value),
+        );
 
         return Material(
           color: Colors.transparent,
@@ -112,65 +129,57 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
                 },
                 child: Row(
                   children: [
-                    Spacer(),
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (pageHight >= 600) const SizedBox(height: 75),
-                        Flexible(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Hero(
-                              tag: 'cover',
-                              flightShuttleBuilder:
-                                  (
-                                    flightContext,
-                                    animation,
-                                    flightDirection,
-                                    fromHeroContext,
-                                    toHeroContext,
-                                  ) => FittedBox(child: toHeroContext.widget),
-                              child: GestureDetector(
-                                onVerticalDragEnd: (details) {
-                                  if (isMobile &&
-                                      (details.primaryVelocity ?? 0) > 500) {
-                                    Navigator.pop(context);
-                                  }
-                                },
-                                child: CoverArtWidget(
-                                  size: coverArtSize,
-                                  borderRadius: coverArtSize * 0.05,
-                                  picture: currentSong?.picture,
-                                  elevation: 15,
-                                  color: colorManager
-                                      .getSpecificLyricsPageCoverArtBaseColor(),
-                                  useResize: false,
+                    if (phone) SizedBox(width: pageWidth * 0.05) else Spacer(),
+                    SizedBox(
+                      width: phone ? pageWidth * 0.4 : panelWidth,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (pageHight >= 600) const SizedBox(height: 75),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Hero(
+                                tag: 'cover',
+                                flightShuttleBuilder:
+                                    (
+                                      flightContext,
+                                      animation,
+                                      flightDirection,
+                                      fromHeroContext,
+                                      toHeroContext,
+                                    ) => FittedBox(child: toHeroContext.widget),
+                                child: GestureDetector(
+                                  onVerticalDragEnd: (details) {
+                                    if (isMobile &&
+                                        (details.primaryVelocity ?? 0) > 500) {
+                                      Navigator.pop(context);
+                                    }
+                                  },
+                                  child: CoverArtWidget(
+                                    size: coverArtSize,
+                                    borderRadius: coverArtSize * 0.05,
+                                    picture: currentSong?.picture,
+                                    elevation: 15,
+                                    color: colorManager
+                                        .getSpecificLyricsPageCoverArtBaseColor(),
+                                    useResize: false,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: SizedBox(
-                            width: panelWidth,
-                            child: ValueListenableBuilder(
-                              valueListenable:
-                                  lyricsPageForegroundColor.valueNotifier,
-                              builder: (context, value, child) {
-                                return AudioOutputChip(
-                                  song: currentSong,
-                                  color: value,
-                                );
-                              },
+                          if (!coverOnly)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 14),
+                              child: outputChip,
                             ),
-                          ),
-                        ),
-                        if (pageHight >= 600) ...[
-                          information(panelWidth, pageHight, currentSong),
-                          playControls(panelWidth, pageHight, currentSong),
+                          if (pageHight >= 600) ...[
+                            information(panelWidth, pageHight, currentSong),
+                            playControls(panelWidth, pageHight, currentSong),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                     SizedBox(width: pageWidth * 0.05),
                     SizedBox(
@@ -179,32 +188,50 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
                         children: [
                           if (!isMobile) SizedBox(height: 75),
 
-                          if (pageHight < 600) ...[
-                            SizedBox(height: 15),
+                          if (coverOnly)
+                            Expanded(
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  children: [
+                                    SizedBox(height: pageHight * 0.15),
+                                    information(
+                                      pageWidth * 0.45,
+                                      pageHight,
+                                      currentSong,
+                                    ),
+                                    const SizedBox(height: 16),
+                                    outputChip,
+                                  ],
+                                ),
+                              ),
+                            )
+                          else ...[
+                            if (pageHight < 600) ...[
+                              SizedBox(height: 15),
 
-                            information(
-                              pageWidth * 0.4,
-                              pageHight,
-                              currentSong,
+                              information(
+                                pageWidth * 0.4,
+                                pageHight,
+                                currentSong,
+                              ),
+                            ],
+
+                            Expanded(
+                              child: ScrollConfiguration(
+                                behavior: ScrollConfiguration.of(
+                                  context,
+                                ).copyWith(scrollbars: false),
+                                child: lyrics == null
+                                    ? SizedBox()
+                                    : LyricsListView(
+                                        key: ValueKey(currentSong),
+                                        expanded: pageHight >= 600,
+                                        lines: lyrics.lines,
+                                        isKaraoke: lyrics.isKaraoke,
+                                      ),
+                              ),
                             ),
                           ],
-
-                          Expanded(
-                            child: ScrollConfiguration(
-                              behavior: ScrollConfiguration.of(
-                                context,
-                              ).copyWith(scrollbars: false),
-                              child: currentSong == null
-                                  ? SizedBox()
-                                  : LyricsListView(
-                                      key: ValueKey(currentSong),
-                                      expanded: pageHight < 600 ? false : true,
-                                      lines: currentSong.parsedLyrics!.lines,
-                                      isKaraoke:
-                                          currentSong.parsedLyrics!.isKaraoke,
-                                    ),
-                            ),
-                          ),
 
                           if (pageHight < 600) ...[
                             playControls(
@@ -212,7 +239,7 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
                               pageHight,
                               currentSong,
                             ),
-                            SizedBox(height: 10),
+                            SizedBox(height: coverOnly ? pageHight * 0.08 : 10),
                           ],
                         ],
                       ),
@@ -222,42 +249,43 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
                 ),
               ),
 
-              Positioned(
-                right: pageHight < 600 ? pageWidth * 0.05 : 60,
-                bottom: 100,
-                child: ValueListenableBuilder(
-                  valueListenable: immersiveModeNotifier,
-                  builder: (context, value, child) {
-                    List<Widget> children = [
-                      IconButton(
-                        color: lyricsPageForegroundColor.value,
-                        onPressed: () {
-                          lyricsFontSizeOffsetNotifier.value += 2;
-                          setting.save();
-                        },
-                        icon: Icon(Icons.text_increase_rounded, size: 20),
-                      ),
-                      IconButton(
-                        color: lyricsPageForegroundColor.value,
-                        onPressed: () {
-                          if (lyricsFontSizeOffsetNotifier.value < -2) {
-                            return;
-                          }
-                          lyricsFontSizeOffsetNotifier.value -= 2;
-                          setting.save();
-                        },
-                        icon: Icon(Icons.text_decrease_rounded, size: 18),
-                      ),
-                    ];
-                    return Offstage(
-                      offstage: value,
-                      child: pageHight <= 600
-                          ? Column(children: children)
-                          : Row(children: children),
-                    );
-                  },
+              if (!coverOnly)
+                Positioned(
+                  right: pageHight < 600 ? pageWidth * 0.05 : 60,
+                  bottom: 100,
+                  child: ValueListenableBuilder(
+                    valueListenable: immersiveModeNotifier,
+                    builder: (context, value, child) {
+                      List<Widget> children = [
+                        IconButton(
+                          color: lyricsPageForegroundColor.value,
+                          onPressed: () {
+                            lyricsFontSizeOffsetNotifier.value += 2;
+                            setting.save();
+                          },
+                          icon: Icon(Icons.text_increase_rounded, size: 20),
+                        ),
+                        IconButton(
+                          color: lyricsPageForegroundColor.value,
+                          onPressed: () {
+                            if (lyricsFontSizeOffsetNotifier.value < -2) {
+                              return;
+                            }
+                            lyricsFontSizeOffsetNotifier.value -= 2;
+                            setting.save();
+                          },
+                          icon: Icon(Icons.text_decrease_rounded, size: 18),
+                        ),
+                      ];
+                      return Offstage(
+                        offstage: value,
+                        child: pageHight <= 600
+                            ? Column(children: children)
+                            : Row(children: children),
+                      );
+                    },
+                  ),
                 ),
-              ),
 
               if (!isMobile)
                 Positioned(

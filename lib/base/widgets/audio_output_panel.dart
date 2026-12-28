@@ -335,7 +335,8 @@ class _SharedAudioOutputBuilderState extends State<SharedAudioOutputBuilder> {
   Future<void> _refresh() async {
     if (!widget.active || _refreshing || _exclusiveActive) return;
     if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
-        !TickerMode.getValuesNotifier(context).value.enabled ||
+        (_timer?.tick != 0 &&
+            !TickerMode.getValuesNotifier(context).value.enabled) ||
         (widget.summaryOnly && _audioOutputSheetShowing)) {
       return;
     }
@@ -488,7 +489,10 @@ class AudioOutputChip extends StatelessWidget {
                     maxWidth: 320,
                     minHeight: 36,
                   ),
-                  padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 7,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -534,12 +538,6 @@ class AudioOutputChip extends StatelessWidget {
                             ),
                           ),
                         ),
-                      const SizedBox(width: 5),
-                      Icon(
-                        Icons.expand_more_rounded,
-                        size: 17,
-                        color: color.withAlpha(190),
-                      ),
                     ],
                   ),
                 ),
@@ -567,7 +565,7 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: 800),
+      constraints: const BoxConstraints(maxWidth: double.infinity),
       barrierColor: _barrierColor(),
       backgroundColor: Colors.transparent,
       builder: (context) => ListenableBuilder(
@@ -575,9 +573,31 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
           currentSongNotifier,
           updateLyricsNotifier,
         ]),
-        builder: (context, child) => RepaintBoundary(
-          child: _AudioOutputSheet(song: currentSongNotifier.value),
-        ),
+        builder: (context, child) {
+          final size = MediaQuery.sizeOf(context);
+          final wide = size.width >= 600 && size.width > size.height;
+          final panel = RepaintBoundary(
+            child: _AudioOutputSheet(song: currentSongNotifier.value),
+          );
+          if (!wide) return SizedBox(width: 520, child: panel);
+          return Stack(
+            alignment: Alignment.centerRight,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.pop(context),
+                child: const SizedBox.expand(),
+              ),
+              Padding(
+                padding: EdgeInsets.only(right: size.width * 0.025),
+                child: SizedBox(
+                  width: (size.width * 0.47).clamp(310.0, 480.0),
+                  child: panel,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   } finally {
@@ -862,9 +882,9 @@ class _AudioOutputSheetState extends State<_AudioOutputSheet> {
     final foreground = lyricsPageForegroundColor.value;
     final highlight = lyricsPageHighlightTextColor.value;
     final background = _panelBackgroundColor(foreground);
-    final surface = _panelSurfaceColor(background, foreground);
+    final tint = _panelTintColor();
     final border = foreground.withAlpha(28);
-    final muted = foreground.withAlpha(150);
+    final muted = foreground.withAlpha(178);
 
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -880,7 +900,8 @@ class _AudioOutputSheetState extends State<_AudioOutputSheet> {
         final source = outputInfo['source'] is Map
             ? outputInfo['source'] as Map
             : const {};
-        final wide = MediaQuery.widthOf(context) >= 600;
+        final size = MediaQuery.sizeOf(context);
+        final wide = size.width >= 600 && size.width > size.height;
         final device = exclusive.active
             ? formatOutputDeviceName(status, l10n)
             : formatSharedOutputDevice(outputInfo, l10n);
@@ -901,156 +922,178 @@ class _AudioOutputSheetState extends State<_AudioOutputSheet> {
         final syncPending = _debouncedSyncPending(
           exclusive.active && exclusive.hardwareVolumeSyncPending,
         );
-        final inputCard = _SignalSection(
-          title: l10n.audioSource,
-          accent: highlight,
-          foreground: foreground,
-          muted: muted,
-          surface: surface,
-          border: border,
-          rows: [
-            _InfoRow(l10n.fileLabel, _sourcePathLabel(song, l10n)),
-            if (sourceFormat.isNotEmpty) _InfoRow(l10n.format, sourceFormat),
-            if ((song?.bitrate ?? 0) > 0)
-              _InfoRow(l10n.bitrate, formatBitrate(song?.bitrate, l10n)),
-          ],
-        );
-        final outputCard = _SignalSection(
-          title: l10n.signalOutput,
-          accent: highlight,
-          foreground: foreground,
-          muted: muted,
-          surface: surface,
-          border: border,
-          rows: [
-            _InfoRow(l10n.outputMode, mode),
-            if (!exclusive.active)
+        final rows = [
+          if (sourceFormat.isNotEmpty) _InfoRow(l10n.sourceFile, sourceFormat),
+          if (!exclusive.active)
+            _InfoRow(
+              l10n.playerOutput,
+              formatSharedPlayerOutput(playback, l10n),
+            )
+          else ...[
+            if (exclusive.playing && exclusive.buffering)
+              _InfoRow(l10n.bufferingLabel, l10n.usbStreamingBufferingDetail),
+            _InfoRow(l10n.encoding, _outputEncodingLabel(exclusive)),
+            if (exclusive.sampleRate != null)
               _InfoRow(
-                l10n.playerOutput,
-                formatSharedPlayerOutput(playback, l10n),
-              )
-            else ...[
-              if (exclusive.playing && exclusive.buffering)
-                _InfoRow(l10n.bufferingLabel, l10n.usbStreamingBufferingDetail),
-              _InfoRow(l10n.encoding, _outputEncodingLabel(exclusive)),
-              if (exclusive.sampleRate != null)
-                _InfoRow(
-                  l10n.outputSampleRate,
-                  formatSampleRate(exclusive.sampleRate, l10n),
-                ),
-              if (exclusive.bitDepth != 1 && exclusive.decodedBitDepth != null)
-                _InfoRow(
-                  l10n.decodedBitDepth,
-                  formatUsbBitDepth(exclusive.decodedBitDepth, l10n),
-                ),
-              if (exclusive.bitDepth != 1 && exclusive.usbBitDepth != null)
-                _InfoRow(
-                  l10n.usbSlotBitDepth,
-                  formatUsbBitDepth(exclusive.usbBitDepth, l10n),
-                ),
-              _InfoRow(
-                l10n.volumeControl,
-                _volumeStatusLabel(exclusive, l10n, syncPending),
+                l10n.outputSampleRate,
+                formatSampleRate(exclusive.sampleRate, l10n),
               ),
-              if (_exclusiveBitPerfect(exclusive))
-                _InfoRow(l10n.processingChain, l10n.bitPerfectDirect),
-            ],
-            _InfoRow(l10n.replayGain, formatReplayGainStatus(replayGain, l10n)),
+            if (exclusive.bitDepth != 1 && exclusive.decodedBitDepth != null)
+              _InfoRow(
+                l10n.decodedBitDepth,
+                formatUsbBitDepth(exclusive.decodedBitDepth, l10n),
+              ),
+            if (exclusive.bitDepth != 1 && exclusive.usbBitDepth != null)
+              _InfoRow(
+                l10n.usbSlotBitDepth,
+                formatUsbBitDepth(exclusive.usbBitDepth, l10n),
+              ),
+            _InfoRow(
+              l10n.volumeControl,
+              _volumeStatusLabel(exclusive, l10n, syncPending),
+            ),
+            if (_exclusiveBitPerfect(exclusive))
+              _InfoRow(l10n.processingChain, l10n.bitPerfectDirect),
           ],
-        );
-
+          _InfoRow(l10n.replayGain, formatReplayGainStatus(replayGain, l10n)),
+          if ((song?.bitrate ?? 0) > 0)
+            _InfoRow(l10n.bitrate, formatBitrate(song?.bitrate, l10n)),
+        ];
+        final hasDevice = device.isNotEmpty && device != l10n.outputNotMeasured;
         return SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            padding: wide
+                ? const EdgeInsets.symmetric(vertical: 12)
+                : const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: Material(
               color: background,
-              borderRadius: BorderRadius.circular(24),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: BorderSide(color: border),
+              ),
               clipBehavior: Clip.antiAlias,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight:
-                      MediaQuery.heightOf(context) * (wide ? 0.94 : 0.82),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color.alphaBlend(tint.withAlpha(62), background),
+                      background,
+                    ],
+                  ),
                 ),
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: foreground.withAlpha(50),
-                          borderRadius: BorderRadius.circular(2),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: size.height * (wide ? 0.94 : 0.82),
+                  ),
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+                    children: [
+                      if (!wide) ...[
+                        Center(
+                          child: Container(
+                            width: 36,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: foreground.withAlpha(50),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
                         ),
+                        const SizedBox(height: 10),
+                      ],
+                      Row(
+                        children: [
+                          _OutputGlyph(
+                            active: exclusive.active,
+                            accent: highlight,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  hasDevice ? device : l10n.audioOutput,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: highlight,
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  mode,
+                                  style: TextStyle(color: muted, fontSize: 13),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).closeButtonTooltip,
+                            color: foreground,
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        _OutputGlyph(
-                          active: exclusive.active,
-                          accent: highlight,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
+                      Divider(height: 24, color: border),
+                      for (final row in rows)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                l10n.audioOutput,
-                                style: TextStyle(
-                                  color: foreground,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              if (device.isNotEmpty &&
-                                  device != l10n.outputNotMeasured)
-                                Text(
-                                  device,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                              Expanded(
+                                child: Text(
+                                  row.label,
                                   style: TextStyle(color: muted, fontSize: 14),
                                 ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  row.value,
+                                  textAlign: TextAlign.end,
+                                  style: TextStyle(
+                                    color: foreground,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),
-                        IconButton(
-                          color: foreground,
-                          icon: const Icon(Icons.close_rounded, size: 21),
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    if (wide)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: inputCard),
-                          const SizedBox(width: 12),
-                          Expanded(child: outputCard),
-                        ],
-                      )
-                    else ...[
-                      inputCard,
-                      const SizedBox(height: 10),
-                      outputCard,
-                    ],
-                    if (!exclusive.active) ...[
-                      const SizedBox(height: 12),
+                      Divider(height: 22, color: border),
                       Text(
-                        l10n.sharedOutputInfo,
+                        _sourcePathLabel(song, l10n),
                         style: TextStyle(
-                          color: muted,
+                          color: foreground,
                           fontSize: 13,
-                          height: 1.35,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
+                      if (!exclusive.active) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          l10n.sharedOutputInfo,
+                          style: TextStyle(
+                            color: muted,
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1326,8 +1369,7 @@ String _sourcePathLabel(MyAudioMetadata? song, AppLocalizations l10n) {
 }
 
 Color _chipColor(Color foreground) {
-  final background = _panelBackgroundColor(foreground);
-  return Color.alphaBlend(foreground.withAlpha(18), background.withAlpha(220));
+  return _panelBackgroundColor(foreground).withAlpha(154);
 }
 
 Color _panelBackgroundColor(Color foreground) {
