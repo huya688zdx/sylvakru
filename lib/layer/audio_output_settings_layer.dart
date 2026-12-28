@@ -169,145 +169,146 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
           children: [
             _settingsCard(
               children: [
-                _deviceStatusTile(status),
-                _switchTile(
-                  title: _l10n.usbExclusiveMode,
-                  subtitle: _l10n.usbExclusiveModeDesc,
-                  notifier: prefs.performanceModeNotifier,
-                ),
-                _mediaVolumeTile(),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _sectionTitle(_l10n.outputFormat),
-            _settingsCard(
-              children: [
                 Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: _formatSummaryTile(),
-                    ),
+                    _formatSummaryTile(),
+                    const SizedBox(height: 8),
                     _transportStatus(),
                   ],
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            _choiceTile<UsbVolumeControlMode>(
-              icon: Icons.volume_up_rounded,
-              title: _l10n.volumeControl,
-              notifier: prefs.volumeControlModeNotifier,
-              values: UsbVolumeControlMode.values,
-              label: _volumeControlLabel,
-              hint: _l10n.volumeControlDacFallbackHint,
-              footer: _switchTile(
-                title: _l10n.volumeSmoothHandoff,
-                subtitle: _l10n.volumeSmoothHandoffDesc,
-                notifier: prefs.volumeSmoothHandoffNotifier,
-              ),
-              confirmValue: (mode) async {
-                if (mode != UsbVolumeControlMode.raw) return true;
-                return showConfirmDialog(
-                  context,
-                  _l10n.volumeControlRawConfirm,
-                );
-              },
+            const SizedBox(height: 12),
+            _settingsCard(
+              children: [
+                _deviceStatusTile(status),
+                if (status.hasConnectedUsbAudioDevice) _mediaVolumeTile(),
+              ],
             ),
-            ValueListenableBuilder<ReplayGainMode>(
-              valueListenable: prefs.replayGainModeNotifier,
-              builder: (context, mode, _) {
-                return _navTile(
-                  icon: Icons.equalizer_rounded,
-                  title: _l10n.replayGain,
-                  value: _replayGainLabel(mode),
+            const SizedBox(height: 12),
+            _settingsCard(
+              children: [
+                _choiceTile<UsbVolumeControlMode>(
+                  icon: Icons.volume_up_rounded,
+                  title: _l10n.volumeControl,
+                  notifier: prefs.volumeControlModeNotifier,
+                  values: UsbVolumeControlMode.values,
+                  label: _volumeControlLabel,
+                  hint: _l10n.volumeControlDacFallbackHint,
+                  footer: _switchTile(
+                    title: _l10n.volumeSmoothHandoff,
+                    subtitle: _l10n.volumeSmoothHandoffDesc,
+                    notifier: prefs.volumeSmoothHandoffNotifier,
+                  ),
+                  confirmValue: (mode) async {
+                    if (mode != UsbVolumeControlMode.raw) return true;
+                    return showConfirmDialog(
+                      context,
+                      _l10n.volumeControlRawConfirm,
+                    );
+                  },
+                ),
+                ValueListenableBuilder<ReplayGainMode>(
+                  valueListenable: prefs.replayGainModeNotifier,
+                  builder: (context, mode, _) {
+                    return _navTile(
+                      icon: Icons.equalizer_rounded,
+                      title: _l10n.replayGain,
+                      value: _replayGainLabel(mode),
+                      onTap: () {
+                        if (viewModeNotifier.value == .bigPicture) {
+                          pushBigPictureAudioOutputSettings(
+                            context,
+                            pageKind: AudioOutputSettingsPageKind.replayGain,
+                          );
+                          return;
+                        }
+                        layersManager.pushDetail('settings', 'usb_replay_gain');
+                      },
+                    );
+                  },
+                ),
+                _choiceTile<UsbBitDepthMode>(
+                  icon: Icons.graphic_eq_rounded,
+                  title: _l10n.pcmBitDepth,
+                  notifier: prefs.bitDepthModeNotifier,
+                  values: UsbBitDepthMode.values,
+                  label: _bitDepthModeLabel,
+                ),
+                _navTile(
+                  icon: Icons.album_outlined,
+                  title: _l10n.dsdMode,
+                  value: _dsdModeLabel(prefs.dsdModeNotifier.value),
                   onTap: () {
                     if (viewModeNotifier.value == .bigPicture) {
                       pushBigPictureAudioOutputSettings(
                         context,
-                        pageKind: AudioOutputSettingsPageKind.replayGain,
+                        pageKind: AudioOutputSettingsPageKind.dsdMode,
                       );
                       return;
                     }
-                    layersManager.pushDetail('settings', 'usb_replay_gain');
+                    layersManager.pushDetail('settings', 'usb_dsd_mode');
                   },
-                );
-              },
-            ),
-            _divider(),
-            _choiceTile<UsbBitDepthMode>(
-              icon: Icons.graphic_eq_rounded,
-              title: _l10n.pcmBitDepth,
-              notifier: prefs.bitDepthModeNotifier,
-              values: UsbBitDepthMode.values,
-              label: _bitDepthModeLabel,
-            ),
-            _navTile(
-              icon: Icons.album_outlined,
-              title: _l10n.dsdMode,
-              value: _dsdModeLabel(prefs.dsdModeNotifier.value),
-              onTap: () {
-                if (viewModeNotifier.value == .bigPicture) {
-                  pushBigPictureAudioOutputSettings(
-                    context,
-                    pageKind: AudioOutputSettingsPageKind.dsdMode,
-                  );
-                  return;
-                }
-                layersManager.pushDetail('settings', 'usb_dsd_mode');
-              },
-            ),
-            _divider(),
-            _expandableTile(
-              icon: Icons.tune_rounded,
-              title: _l10n.transportBuffer,
-              children: [
-                _bufferSlider(
-                  title: _l10n.foregroundBuffer,
-                  notifier: prefs.foregroundBufferMsNotifier,
-                  min: 50,
-                  max: 1000,
-                  divisions: 19,
-                ),
-                _switchTile(
-                  title: _l10n.keepBackgroundActive,
-                  notifier: prefs.keepAliveInBackgroundNotifier,
-                ),
-                if (prefs.keepAliveInBackgroundNotifier.value)
-                  _bufferSlider(
-                    title: _l10n.backgroundBuffer,
-                    notifier: prefs.backgroundBufferMsNotifier,
-                    min: 50,
-                    max: 1000,
-                    divisions: 19,
-                  ),
-                ListTile(
-                  title: Text(_l10n.suggestDisableBatteryOpt),
-                  subtitle: Text(_l10n.suggestDisableBatteryOptDesc),
-                  trailing: const Icon(Icons.open_in_new_rounded),
-                  onTap: openAppSettings,
                 ),
               ],
             ),
-            _expandableTile(
-              icon: Icons.build_outlined,
-              title: _l10n.supportSection,
+            const SizedBox(height: 12),
+            _settingsCard(
               children: [
-                if (status.vendorId != null && status.productId != null)
-                  _formatMetricRow(_l10n.usbIdLabel, [_usbIdLabel(status)]),
-                ListTile(
-                  title: Text(
-                    _generatingReport
-                        ? _l10n.generating
-                        : _l10n.generateDiagnosticsReport,
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: _generatingReport ? null : _generateDiagnosticsReport,
+                _expandableTile(
+                  icon: Icons.tune_rounded,
+                  title: _l10n.transportBuffer,
+                  children: [
+                    _bufferSlider(
+                      title: _l10n.foregroundBuffer,
+                      notifier: prefs.foregroundBufferMsNotifier,
+                      min: 50,
+                      max: 1000,
+                      divisions: 19,
+                    ),
+                    _switchTile(
+                      title: _l10n.keepBackgroundActive,
+                      notifier: prefs.keepAliveInBackgroundNotifier,
+                    ),
+                    if (prefs.keepAliveInBackgroundNotifier.value)
+                      _bufferSlider(
+                        title: _l10n.backgroundBuffer,
+                        notifier: prefs.backgroundBufferMsNotifier,
+                        min: 50,
+                        max: 1000,
+                        divisions: 19,
+                      ),
+                    ListTile(
+                      title: Text(_l10n.suggestDisableBatteryOpt),
+                      subtitle: Text(_l10n.suggestDisableBatteryOptDesc),
+                      trailing: const Icon(Icons.open_in_new_rounded),
+                      onTap: openAppSettings,
+                    ),
+                  ],
                 ),
-                ListTile(
-                  title: Text(_l10n.importQuirkConfig),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: _showImportQuirkSheet,
+                _expandableTile(
+                  icon: Icons.build_outlined,
+                  title: _l10n.supportSection,
+                  children: [
+                    if (status.vendorId != null && status.productId != null)
+                      _formatMetricRow(_l10n.usbIdLabel, [_usbIdLabel(status)]),
+                    ListTile(
+                      title: Text(
+                        _generatingReport
+                            ? _l10n.generating
+                            : _l10n.generateDiagnosticsReport,
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _generatingReport
+                          ? null
+                          : _generateDiagnosticsReport,
+                    ),
+                    ListTile(
+                      title: Text(_l10n.importQuirkConfig),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _showImportQuirkSheet,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -323,8 +324,9 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     required List<Widget> children,
   }) {
     return ExpansionTile(
-      leading: Icon(icon),
-      title: Text(title),
+      leading: Icon(icon, size: 21),
+      minTileHeight: 52,
+      title: Text(title, style: const TextStyle(fontSize: 15)),
       iconColor: iconColor.value,
       collapsedIconColor: iconColor.value,
       textColor: textColor.value,
@@ -344,24 +346,72 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
           status.manufacturerName?.trim(),
           status.productName?.trim(),
         }.whereType<String>().where((part) => part.isNotEmpty).join(' ');
-        final title = connected
-            ? name.isNotEmpty
-                  ? name
-                  : _activeUsbDevice(status)?.name ?? _l10n.usbExclusiveLabel
-            : _l10n.usbExclusiveLabel;
-        final state = exclusive.active
-            ? _l10n.exclusivePlayback
-            : !connected
+        final device = name.isNotEmpty ? name : _activeUsbDevice(status)?.name;
+        final subtitle = !connected
             ? _l10n.notConnected
-            : usbAudioPreferences.performanceModeNotifier.value
-            ? _l10n.transportIdle
-            : _l10n.connected;
-
+            : exclusive.active
+            ? _l10n.exclusivePlayback
+            : device ?? _l10n.connected;
         return ListTile(
-          leading: const Icon(Icons.usb_rounded, size: 30),
-          title: Text(title),
-          subtitle: Text(state),
-          trailing: IconButton(
+          leading: const Icon(Icons.usb_rounded, size: 22),
+          title: Text(
+            _l10n.usbExclusiveMode,
+            style: const TextStyle(fontSize: 15),
+          ),
+          subtitle: Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: 13,
+              color: textColor.value.withAlpha(168),
+            ),
+          ),
+          trailing: SizedBox(
+            width: 45,
+            child: MySwitch(
+              valueNotifier: usbAudioPreferences.performanceModeNotifier,
+              onToggleCallBack: setting.save,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _formatHeading(String device, String mode) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 4, 0),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 19,
+            backgroundColor: buttonColor.value,
+            foregroundColor: iconColor.value,
+            child: const Icon(Icons.graphic_eq_rounded, size: 21),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  device,
+                  style: TextStyle(
+                    color: highlightTextColor.value,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  mode,
+                  style: TextStyle(
+                    color: textColor.value.withAlpha(168),
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
             tooltip: _l10n.refreshUsbStatus,
             onPressed: _refreshingStatus ? null : _refreshStatus,
             icon: _refreshingStatus
@@ -372,10 +422,10 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                       color: iconColor.value,
                     ),
                   )
-                : const Icon(Icons.refresh_rounded),
+                : const Icon(Icons.refresh_rounded, size: 21),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
@@ -574,7 +624,7 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     // 避免带色 DecoratedBox 盖住 ink 触发框架断言。
     return Material(
       color: menuColor.value,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
@@ -630,13 +680,14 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     required VoidCallback onTap,
   }) {
     return ListTile(
-      leading: icon == null ? null : Icon(icon),
+      leading: icon == null ? null : Icon(icon, size: 21),
+      minTileHeight: 52,
       title: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 10,
         children: [
-          Text(title),
+          Text(title, style: const TextStyle(fontSize: 15)),
           Text(
             value,
             style: TextStyle(
@@ -647,7 +698,11 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
         ],
       ),
       subtitle: subtitle == null ? null : Text(subtitle),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        size: 19,
+        color: iconColor.value.withAlpha(135),
+      ),
       onTap: onTap,
     );
   }
@@ -688,12 +743,15 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   final device = formatSharedOutputDevice(outputInfo, _l10n);
                   return Column(
                     children: [
-                      _formatMetricRow(_l10n.outputMode, [
-                        [
-                          _l10n.sharedOutputMode,
-                          if (device != _l10n.outputNotMeasured) device,
-                        ].join(' · '),
-                      ]),
+                      _formatHeading(
+                        device == _l10n.outputNotMeasured
+                            ? _l10n.outputFormat
+                            : device,
+                        _l10n.sharedOutputMode,
+                      ),
+                      const SizedBox(height: 6),
+                      _divider(),
+                      const SizedBox(height: 4),
                       if (song != null)
                         _formatMetricRow(_l10n.sourceFile, [
                           _sourceFormatLabel(song),
@@ -740,7 +798,13 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                 : exclusive.usbBitDepth;
             return Column(
               children: [
-                _formatMetricRow(_l10n.outputMode, [_l10n.usbExclusive]),
+                _formatHeading(
+                  formatOutputDeviceName(usbAudioStatusNotifier.value, _l10n),
+                  _l10n.usbExclusive,
+                ),
+                const SizedBox(height: 6),
+                _divider(),
+                const SizedBox(height: 4),
                 _formatMetricRow(_l10n.sourceFile, [
                   _sourceFormatLabel(song),
                   formatSampleRate(sourceRate, _l10n),
