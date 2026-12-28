@@ -96,6 +96,7 @@ class LyricLine {
 class ParsedLyrics {
   bool isKaraoke = false;
   List<LyricLine> lines = [];
+  Future<void>? _loading;
 }
 
 Duration parseTime(RegExpMatch m) {
@@ -281,16 +282,18 @@ List<LyricToken> _collectTimedTokens(XmlElement node) {
   return tokens;
 }
 
-Future<void> setParsedLyrics(MyAudioMetadata song) async {
-  if (song.parsedLyrics != null) {
-    return;
-  }
-  ParsedLyrics result = ParsedLyrics();
-  // load 不等待本函数：在首个 await 前先挂上占位对象，避免 sidecar 查找等
-  // 异步路径挂起期间 parsedLyrics 仍为 null 被调用方解引用（旧实现本地无
-  // sidecar 的路径同步完成，不存在这个窗口）。
+Future<void> setParsedLyrics(MyAudioMetadata song) {
+  final existing = song.parsedLyrics;
+  if (existing != null) return existing._loading ?? Future.value();
+  // 快速切回同一首歌时，复用正在解析的任务，不能把空占位当成完成。
+  final result = ParsedLyrics();
   song.parsedLyrics = result;
+  return result._loading = _loadLyrics(song, result).whenComplete(() {
+    result._loading = null;
+  });
+}
 
+Future<void> _loadLyrics(MyAudioMetadata song, ParsedLyrics result) async {
   String lyrics = '';
 
   if (sourceType == .navidrome || sourceType == .feiniu) {
@@ -641,8 +644,8 @@ List<int> activeLyricIndices(List<LyricLine> lines, Duration position) {
   final active = <int>[];
   for (var i = 0; i < lines.length; i++) {
     final line = lines[i];
-    if (position >= line.start &&
-        (line.end == null || position < line.end!)) {
+    if (position < line.start) break;
+    if (line.end == null || position < line.end!) {
       active.add(i);
     }
   }

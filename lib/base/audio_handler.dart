@@ -224,6 +224,7 @@ Future<void> initAudioService() async {
 class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
   final _player = Player();
   final _superLyric = SuperLyric();
+  Timer? _backgroundLyricTimer;
   bool _started = false;
   int currentIndex = -1;
   List<MyAudioMetadata> _playQueueTmp = [];
@@ -343,9 +344,11 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
     _player.stream.position.listen((position) {
       // 非独占播放时，播放器位置直接驱动进度流。
-      if (!_usbExclusiveActive) {
-        _positionController.add(position);
-      }
+      if (_usbExclusiveActive) return;
+      _positionController.add(position);
+    });
+    _positionController.stream.listen((position) {
+      _updateCurrentLyricIndex(position);
       if (loadingSong || Loader.busy) {
         return;
       }
@@ -354,7 +357,6 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       }
       unawaited(_superLyric.publishAt(position));
     });
-    _player.stream.position.listen(_updateCurrentLyricIndex);
     _player.stream.duration.listen((duration) {
       if (!_usbExclusiveActive) _durationController.add(duration);
     });
@@ -546,6 +548,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     }
     int tmp = currentLyricsIndexNotifier.value;
     final lines = currentSong.parsedLyrics!.lines;
+    if (lines.isEmpty) return;
 
     position += Duration(milliseconds: currentSong.lyricsTimeOffset);
 
@@ -591,7 +594,10 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       currentLyricsIndexNotifier.value = current;
 
       if (controlCenterLyricsNotifier.value) {
-        updateServiceMediaItem(currentSong, lyric: lines[current].text);
+        updateServiceMediaItem(
+          currentSong,
+          lyric: current < 0 ? null : lines[current].text,
+        );
         updatePlaybackState();
       }
     }
@@ -683,9 +689,6 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
         updateIsPlaying(state.playing);
       }
       updatePlaybackState(postion: state.position);
-      if (state.playing) {
-        unawaited(_superLyric.publishAt(state.position));
-      }
       return;
     }
 
@@ -956,6 +959,15 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _backgroundLyricTimer?.cancel();
+    if (Platform.isAndroid && state == AppLifecycleState.paused) {
+      // 桌面接管状态栏后重发当前行，不必等到下一句。
+      _backgroundLyricTimer = Timer(const Duration(milliseconds: 300), () {
+        if (loadingSong || Loader.busy || !isPlayingNotifier.value) return;
+        _superLyric.reset();
+        unawaited(_superLyric.publishAt(getPosition()));
+      });
+    }
     if (!_usbExclusiveActive) {
       return;
     }
@@ -1557,7 +1569,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
             }
             _superLyric.updateLines(currentSong.parsedLyrics!.lines);
             updateLyricsNotifier.value++;
-            if (isPlayingNotifier.value) {
+            if (!loadingSong && isPlayingNotifier.value) {
               unawaited(_superLyric.publishAt(getPosition()));
             }
           })

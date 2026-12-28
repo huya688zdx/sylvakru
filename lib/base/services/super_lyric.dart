@@ -11,7 +11,7 @@ class SuperLyric {
 
   List<LyricLine> _lines = const [];
   int? _lastPublishedIndex;
-  String? _lastSent;
+  final _retryDelay = Stopwatch();
   bool _hasSentStop = false;
 
   void updateLines(List<LyricLine> lines) {
@@ -21,10 +21,20 @@ class SuperLyric {
 
   void reset() {
     _lastPublishedIndex = null;
+    _retryDelay.stop();
   }
 
   Future<void> publishAt(Duration position) async {
-    if (position < Duration.zero) {
+    if (!_isAndroid ||
+        position < Duration.zero ||
+        (_retryDelay.isRunning && _retryDelay.elapsedMilliseconds < 1000)) {
+      return;
+    }
+    final previous = _lastPublishedIndex;
+    if (previous != null &&
+        previous >= 0 &&
+        position >= _lines[previous].start &&
+        (previous + 1 == _lines.length || position < _lines[previous + 1].start)) {
       return;
     }
     final index = _currentIndexAt(position);
@@ -43,7 +53,7 @@ class SuperLyric {
     if (_hasSentStop) {
       return;
     }
-    _lastSent = null;
+    _lastPublishedIndex = null;
     _hasSentStop = true;
     if (_isAndroid) {
       await _invoke('sendStop', null);
@@ -57,21 +67,14 @@ class SuperLyric {
       return;
     }
 
-    final arguments = _lineToArguments(line, text);
-    final key = arguments.toString();
-    if (key == _lastSent) {
-      return;
-    }
-    _lastSent = key;
     _hasSentStop = false;
-    if (_isAndroid) {
-      await _invoke('sendLyric', arguments);
-    }
+    await _invoke('sendLyric', _lineToArguments(line, text));
   }
 
   Future<void> _invoke(String method, Object? arguments) async {
     try {
       if (await _channel.invokeMethod<bool>(method, arguments) == true) {
+        _retryDelay.stop();
         return;
       }
     } on PlatformException {
@@ -79,10 +82,12 @@ class SuperLyric {
     } on MissingPluginException {
       // 原生通道尚未就绪，不能把当前行记为已发送。
     }
-    // 原生端返回 false 也表示未送出；同时清除两层去重和停止状态。
+    // 服务不可用时，避免每个进度回调都发起跨进程调用。
     _lastPublishedIndex = null;
-    _lastSent = null;
     _hasSentStop = false;
+    _retryDelay
+      ..reset()
+      ..start();
   }
 
   int _currentIndexAt(Duration position) {
