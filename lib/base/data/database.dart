@@ -53,7 +53,7 @@ class MetadataDB extends _$MetadataDB {
   MetadataDB(super.executor);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration {
@@ -66,13 +66,15 @@ class MetadataDB extends _$MetadataDB {
           await m.addColumn(metadataItems, metadataItems.albumArtist);
         }
 
-        if (from < 5) {
-          // 双方版本 3、4 的结构不同，按现有列补齐封面及增益字段。
+        if (from < 7) {
+          // 上游与独占版曾共用版本号，按实际字段补齐，保留已有值。
           final columns = (await customSelect(
             'PRAGMA table_info(metadata_items)',
           ).get()).map((row) => row.read<String>('name')).toSet();
           for (final column in [
             metadataItems.coverId,
+            metadataItems.lyricsTimeOffset,
+            metadataItems.path,
             metadataItems.replayGainTrackGainDb,
             metadataItems.replayGainTrackPeak,
             metadataItems.replayGainAlbumGainDb,
@@ -85,14 +87,6 @@ class MetadataDB extends _$MetadataDB {
           if (columns.contains('source_type')) {
             await m.dropColumn(metadataItems, 'source_type');
           }
-        }
-
-        if (from < 5) {
-          await m.addColumn(metadataItems, metadataItems.lyricsTimeOffset);
-        }
-
-        if (from < 6) {
-          await m.addColumn(metadataItems, metadataItems.path);
         }
       },
     );
