@@ -87,7 +87,7 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
                     lyrics.lines.first.text ==
                         AppLocalizations.of(context).noLyrics));
         final coverArtSize = phone
-            ? min(pageWidth * 0.4, pageHight * (coverOnly ? 0.76 : 0.65))
+            ? min(pageWidth * 0.4, pageHight * 0.68)
             : min(
                 pageWidth * (isMobile ? 0.32 : 0.28),
                 pageHight * (isMobile ? 0.6 : 0.55),
@@ -169,11 +169,10 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
                               ),
                             ),
                           ),
-                          if (!coverOnly)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 14),
-                              child: outputChip,
-                            ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 14),
+                            child: outputChip,
+                          ),
                           if (pageHight >= 600) ...[
                             information(panelWidth, pageHight, currentSong),
                             playControls(panelWidth, pageHight, currentSong),
@@ -190,18 +189,11 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
 
                           if (coverOnly)
                             Expanded(
-                              child: SingleChildScrollView(
-                                child: Column(
-                                  children: [
-                                    SizedBox(height: pageHight * 0.15),
-                                    information(
-                                      pageWidth * 0.45,
-                                      pageHight,
-                                      currentSong,
-                                    ),
-                                    const SizedBox(height: 16),
-                                    outputChip,
-                                  ],
+                              child: Center(
+                                child: information(
+                                  pageWidth * 0.45,
+                                  pageHight,
+                                  currentSong,
                                 ),
                               ),
                             )
