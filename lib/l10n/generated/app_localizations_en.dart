@@ -657,7 +657,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get connected => 'Connected';
 
   @override
-  String get notConnected => 'is Not Connected';
+  String get notConnected => 'Not connected';
 
   @override
   String get running => 'Running';
@@ -1215,5 +1215,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get controlCenterLyrics => 'Control Center Lyrics';
 
   @override
+  String get lyricsWave => 'Wave Scroll Effect';
+
+  @override
   String get connect => 'Connect';
+
+  @override
+  String get edit => 'Edit';
 }

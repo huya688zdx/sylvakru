@@ -1349,7 +1349,7 @@ abstract class AppLocalizations {
   /// No description provided for @notConnected.
   ///
   /// In en, this message translates to:
-  /// **'is Not Connected'**
+  /// **'Not connected'**
   String get notConnected;
 
   /// No description provided for @running.
@@ -2366,11 +2366,23 @@ abstract class AppLocalizations {
   /// **'Control Center Lyrics'**
   String get controlCenterLyrics;
 
+  /// No description provided for @lyricsWave.
+  ///
+  /// In en, this message translates to:
+  /// **'Wave Scroll Effect'**
+  String get lyricsWave;
+
   /// No description provided for @connect.
   ///
   /// In en, this message translates to:
   /// **'Connect'**
   String get connect;
+
+  /// No description provided for @edit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get edit;
 }
 
 class _AppLocalizationsDelegate
