@@ -60,7 +60,6 @@ final usbExclusiveVolumeNotifier = ValueNotifier(
 );
 
 const _safeUsbVolumeIncreaseDb = 1.0;
-const _phoneUsbVolumeStepDb = 2.5;
 const _phoneUsbVolumeStep = 0.02;
 
 double dbToUsbVolumeRatio(double db) => math.pow(10, db / 30).toDouble();
@@ -82,7 +81,7 @@ double nextSafeUsbVolume(double applied, double requested) {
 double adjustedRemoteVolume(double current, AndroidVolumeDirection direction) {
   final applied = current.clamp(0.0, 1.0).toDouble();
   if (identical(direction, AndroidVolumeDirection.raise)) {
-    return (applied + _phoneUsbVolumeStep).clamp(0.0, 1.0).toDouble();
+    return nextSafeUsbVolume(applied, applied + _phoneUsbVolumeStep);
   }
   if (identical(direction, AndroidVolumeDirection.lower)) {
     return (applied - _phoneUsbVolumeStep).clamp(0.0, 1.0).toDouble();
@@ -105,10 +104,24 @@ AndroidVolumeDirection? usbExclusiveVolumeKeyDirection({
       : AndroidVolumeDirection.lower;
 }
 
+bool _canAdjustUsbVolume(UsbExclusivePlaybackState state) =>
+    state.active &&
+    (state.hardwareVolumeActive
+        ? state.hardwareVolumeReadbackVerified && !state.hardwareVolumeWriteOnly
+        : state.digitalVolumeActive && state.bitDepth != 1);
+
 AndroidPlaybackInfo androidPlaybackInfoFor(
-  UsbExclusivePlaybackState _,
-  double _,
-) => LocalAndroidPlaybackInfo();
+  UsbExclusivePlaybackState state,
+  double volume,
+) {
+  if (!_canAdjustUsbVolume(state)) return LocalAndroidPlaybackInfo();
+  // 只向系统报告独占音量。系统媒体音量和绝对索引都不能作为 DAC 的目标。
+  return RemoteAndroidPlaybackInfo(
+    volumeControlType: AndroidVolumeControlType.relative,
+    maxVolume: 100,
+    volume: (volume.clamp(0.0, 1.0) * 100).round(),
+  );
+}
 
 final autoPlayOnStartupNotifier = ValueNotifier(false);
 
@@ -2284,10 +2297,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     });
   }
 
-  Future<void>? _applyUserVolume(
-    double volume, {
-    double maxOutputGainIncreaseDb = _safeUsbVolumeIncreaseDb,
-  }) {
+  Future<void>? _applyUserVolume(double volume) {
     final next = outputUserVolume(
       active: _usbExclusiveActive,
       requested: volume,
@@ -2305,17 +2315,9 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     _player.setVolume(perceptualGain * 100);
     Future<void>? write;
     if (_usbExclusiveActive) {
-      write = _applyUsbExclusiveVolume(
-        usbExclusiveDigitalVolumeGain(next),
-        maxIncreaseDb: maxOutputGainIncreaseDb,
-      );
+      write = _applyUsbExclusiveVolume(usbExclusiveDigitalVolumeGain(next));
     } else {
-      unawaited(
-        _applySharedReplayGain(
-          perceptualGain,
-          maxIncreaseDb: maxOutputGainIncreaseDb,
-        ),
-      );
+      unawaited(_applySharedReplayGain(perceptualGain));
     }
     _publishAndroidPlaybackInfo();
     return write;
@@ -2341,7 +2343,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
   void _publishAndroidPlaybackInfo() {
     final next = androidPlaybackInfoFor(
       usbExclusivePlaybackStateNotifier.value,
-      volumeNotifier.value,
+      usbExclusiveVolumeNotifier.value,
     );
     if (androidPlaybackInfo.hasValue && androidPlaybackInfo.value == next) {
       return;
@@ -2352,10 +2354,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
   Future<void> _setUserVolumeImmediately(double volume) {
     _cancelVolumeRamp();
     _volumeRampTarget = volume.clamp(0.0, 1.0).toDouble();
-    final write = _applyUserVolume(
-      _volumeRampTarget,
-      maxOutputGainIncreaseDb: _phoneUsbVolumeStepDb,
-    );
+    final write = _applyUserVolume(_volumeRampTarget);
     savePlayState();
     return write ?? Future.value();
   }
@@ -2507,6 +2506,15 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
   }
 
   int _lastVolumeKeyValue = 0;
+  final _phoneVolumeKeyClock = Stopwatch();
+
+  @override
+  Future<void> androidAdjustRemoteVolume(
+    AndroidVolumeDirection direction,
+  ) async {
+    if (!_canAdjustUsbVolume(usbExclusivePlaybackStateNotifier.value)) return;
+    await _applyPhoneVolumeKey(direction, showOverlay: false);
+  }
 
   void _handleUsbExclusiveVolumeKey() {
     final value = usbExclusiveVolumeKeyNotifier.value;
@@ -2520,12 +2528,32 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     unawaited(_applyPhoneVolumeKey(direction));
   }
 
-  Future<void> _applyPhoneVolumeKey(AndroidVolumeDirection direction) async {
+  Future<void> _applyPhoneVolumeKey(
+    AndroidVolumeDirection direction, {
+    bool showOverlay = true,
+  }) async {
+    final state = usbExclusivePlaybackStateNotifier.value;
+    if (!_usbExclusiveActive || !state.active || _intentionalExclusiveStop) {
+      return;
+    }
+    if (direction == AndroidVolumeDirection.same) return;
+    // 连发的加音量事件只取当前一步，不排队补涨。减音量随时响应。
+    if (direction == AndroidVolumeDirection.raise &&
+        (loadingSong ||
+            state.hardwareVolumeSyncPending ||
+            state.hardwareVolumeFrozen ||
+            (_phoneVolumeKeyClock.isRunning &&
+                _phoneVolumeKeyClock.elapsedMilliseconds < 200))) {
+      return;
+    }
+    _phoneVolumeKeyClock
+      ..reset()
+      ..start();
     try {
       await _setUserVolumeImmediately(
-        adjustedRemoteVolume(volumeNotifier.value, direction),
+        adjustedRemoteVolume(usbExclusiveVolumeNotifier.value, direction),
       );
-      usbVolumeOverlayNotifier.value += 1;
+      if (showOverlay) usbVolumeOverlayNotifier.value += 1;
     } on Object catch (error) {
       logger.output("usb volume key apply failed:$error");
     }

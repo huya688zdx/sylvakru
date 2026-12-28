@@ -18,18 +18,32 @@ void main() {
     'bitDepth': bitDepth,
   });
 
-  test('安卓播放信息始终使用本地音量模式', () {
-    final hardware = androidPlaybackInfoFor(
-      state(active: true, hardware: true, verified: true),
-      0.426,
-    );
-    final digital = androidPlaybackInfoFor(
-      state(active: true, digital: true),
-      -1,
-    );
+  test('仅已验证硬件音量和可调 PCM 向安卓发布相对音量', () {
+    final hardware =
+        androidPlaybackInfoFor(
+              state(active: true, hardware: true, verified: true, bitDepth: 1),
+              0.426,
+            )
+            as audio_service.RemoteAndroidPlaybackInfo;
+    final digital =
+        androidPlaybackInfoFor(state(active: true, digital: true), -1)
+            as audio_service.RemoteAndroidPlaybackInfo;
 
-    expect(hardware, isA<audio_service.LocalAndroidPlaybackInfo>());
-    expect(digital, isA<audio_service.LocalAndroidPlaybackInfo>());
+    expect(
+      hardware.volumeControlType,
+      audio_service.AndroidVolumeControlType.relative,
+    );
+    expect(hardware.maxVolume, 100);
+    expect(hardware.volume, 43);
+    expect(
+      digital.volumeControlType,
+      audio_service.AndroidVolumeControlType.relative,
+    );
+    expect(digital.volume, 0);
+    expect(
+      androidPlaybackInfoFor(state(active: true, hardware: true), 0.5),
+      isA<audio_service.LocalAndroidPlaybackInfo>(),
+    );
     expect(
       androidPlaybackInfoFor(
         state(active: false, hardware: true, verified: true),
@@ -50,7 +64,7 @@ void main() {
     );
   });
 
-  test('远程相对音量固定调整百分之二并限制范围', () {
+  test('远程相对音量每次最多调整两个百分点并限制范围', () {
     expect(
       adjustedRemoteVolume(0.5, audio_service.AndroidVolumeDirection.raise),
       closeTo(0.52, 0.000001),
@@ -77,14 +91,17 @@ void main() {
     );
   });
 
-  test('低音量区单次手机加音量不会产生十余分贝跃升', () {
+  test('低音量区单次加音量最多提高一分贝，静音起步为百分之一', () {
     final next = adjustedRemoteVolume(
       0.03,
       audio_service.AndroidVolumeDirection.raise,
     );
 
-    expect(next, closeTo(0.05, 0.000001));
-    expect(next - 0.03, closeTo(0.02, 0.000001));
+    expect(next, closeTo(0.03 * dbToUsbVolumeRatio(1), 0.000001));
+    expect(
+      adjustedRemoteVolume(0, audio_service.AndroidVolumeDirection.raise),
+      closeTo(0.01, 0.000001),
+    );
   });
 
   test('USB 独占激活时手机按键转换为音量方向', () {
