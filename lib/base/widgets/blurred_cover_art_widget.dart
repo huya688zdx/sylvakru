@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sylvakru/base/services/picture_service.dart';
 import 'package:sylvakru/base/widgets/cover_art_widget.dart';
 
@@ -94,6 +94,14 @@ class _BlurredCoverArtWidgetState extends State<BlurredCoverArtWidget> {
           if (key == _renderedKey) {
             // 切回已显示的封面时，丢弃中途切歌留下的异步结果。
             _pendingKey = null;
+          } else if (_blurredCoverCache[key] case final cached?) {
+            // 下拉露出底页时直接复用缓存，避免先绘制一帧纯色再刷新。
+            _blurredCoverCacheKeys.remove(key);
+            _blurredCoverCacheKeys.add(key);
+            _image?.dispose();
+            _image = cached.clone();
+            _renderedKey = key;
+            _pendingKey = null;
           } else if (key != _pendingKey) {
             _pendingKey = key;
             // 微任务里再取图，避免在 build 期间同步 setState
@@ -119,19 +127,17 @@ class _BlurredCoverArtWidgetState extends State<BlurredCoverArtWidget> {
             );
           }
         }
-        return ClipRect(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              CoverArtWidget(picture: picture, color: widget.color),
-              BackdropFilter(
-                filter: ui.ImageFilter.blur(
-                  sigmaX: widget.sigmaX,
-                  sigmaY: widget.sigmaY,
-                ),
-                child: const SizedBox.expand(),
+        // 纯色背景无需模糊，缺图或坏图时只处理中央的音符。
+        return ColoredBox(
+          color: widget.color,
+          child: Center(
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(
+                sigmaX: widget.sigmaX,
+                sigmaY: widget.sigmaY,
               ),
-            ],
+              child: const CoverArtWidget(),
+            ),
           ),
         );
       },

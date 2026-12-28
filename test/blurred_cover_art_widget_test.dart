@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -136,6 +136,7 @@ void main() {
     });
     expect(find.byType(ImageIcon), findsNWidgets(2));
     expect(find.byType(CoverArtWidget), findsNWidgets(2));
+    expect(find.byType(BackdropFilter), findsNothing);
     expect(_cachedImages, findsNothing);
     expect(tester.takeException(), isNull);
 
