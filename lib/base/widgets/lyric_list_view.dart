@@ -118,6 +118,7 @@ class LyricsListViewState extends State<LyricsListView>
       ScrollOffsetController();
 
   bool userDragging = false;
+  bool _paused = false;
 
   List<LyricLine> lines = [];
   bool jump = true;
@@ -151,6 +152,7 @@ class LyricsListViewState extends State<LyricsListView>
   bool get _waveOn => lyricWaveEnabledNotifier.value;
 
   void scroll2CurrentIndex() {
+    if (_paused) return;
     final currentIndex = currentLyricsIndexNotifier.value;
     if (!userDragging && currentIndex < lines.length && !loadingSong) {
       if (itemScrollController.isAttached) {
@@ -370,13 +372,14 @@ class LyricsListViewState extends State<LyricsListView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
-      case AppLifecycleState.resumed:
+      case AppLifecycleState.resumed when _paused:
+        _paused = false;
         jump = true;
         scroll2CurrentIndex();
-        currentLyricsIndexNotifier.addListener(scroll2CurrentIndex);
         break;
       case AppLifecycleState.paused:
-        currentLyricsIndexNotifier.removeListener(scroll2CurrentIndex);
+        _paused = true;
+        _endWave();
         break;
       default:
         break;
@@ -387,7 +390,7 @@ class LyricsListViewState extends State<LyricsListView>
   Widget build(BuildContext context) {
     // scrolling to current index while resizing
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (currentLyricsIndexNotifier.value == -1) {
+      if (!mounted || currentLyricsIndexNotifier.value == -1) {
         return;
       }
       jump = true;

@@ -94,6 +94,16 @@ Future<void> main() async {
     layersManager.switchRootLayer(sidebarDefaultItemNotifier.value);
   }
 
+  // 持久帧回调无法移除，不能在主题或封面配色变化时反复注册。
+  if (isMobile) {
+    WidgetsBinding.instance.addPersistentFrameCallback((_) {
+      if (immersiveWideLayoutNotifier.value) return;
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(statusBarIconBrightness: Brightness.light),
+      );
+    });
+  }
+
   runApp(
     ListenableBuilder(
       listenable: Listenable.merge([
@@ -103,15 +113,6 @@ Future<void> main() async {
         lightHoverFocusColorNotifier,
       ]),
       builder: (context, child) {
-        if (!immersiveWideLayoutNotifier.value) {
-          WidgetsBinding.instance.addPersistentFrameCallback((_) {
-            SystemChrome.setSystemUIOverlayStyle(
-              const SystemUiOverlayStyle(
-                statusBarIconBrightness: Brightness.light,
-              ),
-            );
-          });
-        }
         return MaterialApp(
           locale: localeNotifier.value,
           supportedLocales: AppLocalizations.supportedLocales,
