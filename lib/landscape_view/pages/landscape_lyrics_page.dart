@@ -19,7 +19,7 @@ import 'package:sylvakru/base/widgets/lyric_list_view.dart';
 import 'package:sylvakru/base/widgets/seekbar.dart';
 import 'package:sylvakru/base/my_audio_metadata.dart';
 import 'package:sylvakru/base/utils/metadata_utils.dart';
-import 'package:text_scroll/text_scroll.dart';
+import 'package:sylvakru/base/widgets/scrolling_title.dart';
 
 class LandscapeLyricsPage extends StatefulWidget {
   const LandscapeLyricsPage({super.key});
@@ -45,12 +45,10 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
     immersiveModeTimer = Timer(const Duration(milliseconds: 5000), () {
       immersiveModeNotifier.value = true;
     });
-    final mediaQueryData = MediaQuery.of(context);
-    final pageWidth = mediaQueryData.size.width;
-    final pageHight =
-        mediaQueryData.size.height -
-        mediaQueryData.padding.top -
-        mediaQueryData.padding.bottom;
+    final layout = LayoutBuilder(
+      builder: (context, constraints) =>
+          content(constraints.maxWidth, constraints.maxHeight),
+    );
     return ValueListenableBuilder(
       valueListenable: immersiveModeNotifier,
       builder: (context, value, child) {
@@ -67,8 +65,8 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
         );
       },
       child: immersiveWideLayoutNotifier.value
-          ? content(pageWidth, pageHight)
-          : SafeArea(child: content(pageWidth, pageHight)),
+          ? layout
+          : SafeArea(child: layout),
     );
   }
 
@@ -82,6 +80,9 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
           pageWidth * (isMobile ? 0.32 : 0.28),
           pageHight * (isMobile ? 0.6 : 0.55),
         );
+
+        // 矮屏的封面很窄，为胶囊和控制区保留独立宽度。
+        final panelWidth = max(coverArtSize, min(272.0, pageWidth * 0.4));
 
         return Material(
           color: Colors.transparent,
@@ -113,42 +114,46 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
                   children: [
                     Spacer(),
                     Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        if (pageHight >= 600) SizedBox(height: 75),
-                        Spacer(),
-                        Hero(
-                          tag: 'cover',
-                          flightShuttleBuilder:
-                              (
-                                flightContext,
-                                animation,
-                                flightDirection,
-                                fromHeroContext,
-                                toHeroContext,
-                              ) => FittedBox(child: toHeroContext.widget),
-                          child: GestureDetector(
-                            onVerticalDragEnd: (details) {
-                              if (isMobile &&
-                                  (details.primaryVelocity ?? 0) > 500) {
-                                Navigator.pop(context);
-                              }
-                            },
-                            child: CoverArtWidget(
-                              size: coverArtSize,
-                              borderRadius: coverArtSize * 0.05,
-                              picture: currentSong?.picture,
-                              elevation: 15,
-                              color: colorManager
-                                  .getSpecificLyricsPageCoverArtBaseColor(),
-                              useResize: false,
+                        if (pageHight >= 600) const SizedBox(height: 75),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Hero(
+                              tag: 'cover',
+                              flightShuttleBuilder:
+                                  (
+                                    flightContext,
+                                    animation,
+                                    flightDirection,
+                                    fromHeroContext,
+                                    toHeroContext,
+                                  ) => FittedBox(child: toHeroContext.widget),
+                              child: GestureDetector(
+                                onVerticalDragEnd: (details) {
+                                  if (isMobile &&
+                                      (details.primaryVelocity ?? 0) > 500) {
+                                    Navigator.pop(context);
+                                  }
+                                },
+                                child: CoverArtWidget(
+                                  size: coverArtSize,
+                                  borderRadius: coverArtSize * 0.05,
+                                  picture: currentSong?.picture,
+                                  elevation: 15,
+                                  color: colorManager
+                                      .getSpecificLyricsPageCoverArtBaseColor(),
+                                  useResize: false,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                        // 输出状态胶囊：横屏两种布局都放在封面正下方
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
                           child: SizedBox(
-                            width: coverArtSize,
+                            width: panelWidth,
                             child: ValueListenableBuilder(
                               valueListenable:
                                   lyricsPageForegroundColor.valueNotifier,
@@ -162,11 +167,9 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
                           ),
                         ),
                         if (pageHight >= 600) ...[
-                          information(coverArtSize, pageHight, currentSong),
-                          playControls(coverArtSize, pageHight, currentSong),
+                          information(panelWidth, pageHight, currentSong),
+                          playControls(panelWidth, pageHight, currentSong),
                         ],
-
-                        Spacer(),
                       ],
                     ),
                     SizedBox(width: pageWidth * 0.05),
@@ -291,17 +294,14 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
             child: ValueListenableBuilder(
               valueListenable: lyricsPageHighlightTextColor.valueNotifier,
               builder: (context, value, child) {
-                return TextScroll(
-                  key: UniqueKey(),
+                return ScrollingTitle(
                   getTitle(currentSong),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 20,
                     color: value,
                   ),
-                  velocity: const .new(pixelsPerSecond: .new(40, 0)),
-                  intervalSpaces: 10,
-                  pauseBetween: Duration(seconds: 2),
+                  textAlign: TextAlign.center,
                 );
               },
             ),
@@ -315,13 +315,10 @@ class _LandscapeLyricsPageState extends State<LandscapeLyricsPage> {
             child: ValueListenableBuilder(
               valueListenable: lyricsPageForegroundColor.valueNotifier,
               builder: (context, value, child) {
-                return TextScroll(
-                  key: UniqueKey(),
+                return ScrollingTitle(
                   '${getArtist(currentSong)} - ${getAlbum(currentSong)}',
                   style: TextStyle(fontSize: 14, color: value),
-                  velocity: const .new(pixelsPerSecond: .new(40, 0)),
-                  intervalSpaces: 10,
-                  pauseBetween: Duration(seconds: 2),
+                  textAlign: TextAlign.center,
                 );
               },
             ),

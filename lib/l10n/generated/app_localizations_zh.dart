@@ -1024,8 +1024,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get audioOutputLoading => '正在读取播放输出…';
 
   @override
-  String get sharedOutputInfo =>
-      '播放器输出是交给系统的 PCM，最终输出可能经过重采样和音效处理。容器位数不代表音源有效位深。';
+  String get sharedOutputInfo => '播放器输出为交给系统的 PCM，系统仍可能重采样或添加音效。';
 
   @override
   String pcmIntegerContainer(int bits) {

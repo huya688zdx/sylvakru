@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:sylvakru/base/app.dart';
 import 'package:sylvakru/base/services/color_manager.dart';
 import 'package:sylvakru/base/utils/media_query.dart';
 import 'package:sylvakru/landscape_view/pages/landscape_lyrics_page.dart';
@@ -36,7 +37,10 @@ class _LyricsPageLayerState extends State<LyricsPageLayer> {
 
   @override
   Widget build(BuildContext context) {
-    if (isTooNarrow(context)) {
+    final size = MediaQuery.sizeOf(context);
+    final landscapePhone =
+        isMobile && size.width >= 600 && size.width > size.height;
+    if (isTooNarrow(context) && !landscapePhone) {
       return PortraitLyricsPage();
     }
     return LandscapeLyricsPage();

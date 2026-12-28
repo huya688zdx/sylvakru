@@ -190,11 +190,13 @@ Future<UsbAudioStatus> applyExclusiveOutputForSong(
   );
 }
 
-String formatSharedPlayerOutput(
+({String rate, String depth})? sharedPlayerFormat(
   Map<String, Object?> playback,
   AppLocalizations l10n,
 ) {
-  if (playback['loading'] == true) return l10n.audioOutputLoading;
+  if (playback['loading'] == true || playback['playerError'] != null) {
+    return null;
+  }
   final rate = int.tryParse('${playback['audio-out-params/samplerate']}');
   final format = '${playback['audio-out-params/format']}'.replaceFirst(
     RegExp(r'p$'),
@@ -214,14 +216,24 @@ String formatSharedPlayerOutput(
       rate == null ||
       rate <= 0 ||
       bits == null) {
-    return playback['playerError'] != null
-        ? l10n.playbackOpenFailed
-        : l10n.unavailable;
+    return null;
   }
   final depth = format == 'float' || format == 'double'
       ? l10n.pcmFloatContainer(bits)
       : l10n.pcmIntegerContainer(bits);
-  return 'PCM · ${formatSampleRate(rate, l10n)} · $depth';
+  return (rate: formatSampleRate(rate, l10n), depth: depth);
+}
+
+String formatSharedPlayerOutput(
+  Map<String, Object?> playback,
+  AppLocalizations l10n,
+) {
+  if (playback['loading'] == true) return l10n.audioOutputLoading;
+  final format = sharedPlayerFormat(playback, l10n);
+  if (format != null) return 'PCM · ${format.rate} · ${format.depth}';
+  return playback['playerError'] != null
+      ? l10n.playbackOpenFailed
+      : l10n.unavailable;
 }
 
 String formatSharedOutputDevice(
@@ -243,6 +255,7 @@ String formatSharedOutputDevice(
 // 弹出面板与设置页共用读取周期；离开页面即停止，源文件只在切换时探测一次。
 class SharedAudioOutputBuilder extends StatefulWidget {
   final bool active;
+  final bool summaryOnly;
   final Widget Function(
     BuildContext context,
     Map<String, Object?> playback,
@@ -253,6 +266,7 @@ class SharedAudioOutputBuilder extends StatefulWidget {
   const SharedAudioOutputBuilder({
     super.key,
     this.active = true,
+    this.summaryOnly = false,
     required this.builder,
   });
 
@@ -293,7 +307,10 @@ class _SharedAudioOutputBuilderState extends State<SharedAudioOutputBuilder> {
   void _updateTimer() {
     _timer?.cancel();
     if (widget.active) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
+      _timer = Timer.periodic(
+        Duration(seconds: widget.summaryOnly ? 3 : 1),
+        (_) => _refresh(),
+      );
       unawaited(_refresh());
     }
   }
@@ -317,10 +334,16 @@ class _SharedAudioOutputBuilderState extends State<SharedAudioOutputBuilder> {
 
   Future<void> _refresh() async {
     if (!widget.active || _refreshing || _exclusiveActive) return;
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
+        !TickerMode.getValuesNotifier(context).value.enabled ||
+        (widget.summaryOnly && _audioOutputSheetShowing)) {
+      return;
+    }
     _refreshing = true;
     final song = currentSongNotifier.value;
     final path = song?.cacheExist == true ? song?.cachePath : song?.path;
-    final probeSource = song != _sourceSong || path != _sourcePath;
+    final probeSource =
+        !widget.summaryOnly && (song != _sourceSong || path != _sourcePath);
     try {
       final outputInfo = await usbAudioService.getSharedAudioInfo(
         path: probeSource ? path : null,
@@ -330,6 +353,16 @@ class _SharedAudioOutputBuilderState extends State<SharedAudioOutputBuilder> {
           !widget.active ||
           song != currentSongNotifier.value ||
           _exclusiveActive) {
+        return;
+      }
+      // 胶囊不打开源文件，路由和播放状态未变时复用已读到的播放器格式。
+      final l10n = AppLocalizations.of(context);
+      if (widget.summaryOnly &&
+          song == _sourceSong &&
+          _playback['playing'] == isPlayingNotifier.value &&
+          sharedPlayerFormat(_playback, l10n) != null &&
+          formatSharedOutputDevice(outputInfo, l10n) ==
+              formatSharedOutputDevice(_outputInfo, l10n)) {
         return;
       }
       final playback = song == null
@@ -382,9 +415,17 @@ class AudioOutputChip extends StatelessWidget {
   const AudioOutputChip({super.key, required this.song, required this.color});
 
   @override
-  Widget build(BuildContext context) {
-    // 同时监听系统 USB 状态、独占播放状态与独占开关：切歌/切独占/DSD 切换时
-    // 胶囊会自动刷新，不再需要手动点一下才更新
+  Widget build(BuildContext context) => SharedAudioOutputBuilder(
+    active: song != null,
+    summaryOnly: true,
+    builder: _buildChip,
+  );
+
+  Widget _buildChip(
+    BuildContext context,
+    Map<String, Object?> playback,
+    Map<String, Object?> outputInfo,
+  ) {
     return ListenableBuilder(
       listenable: Listenable.merge([
         usbAudioStatusNotifier,
@@ -395,70 +436,112 @@ class AudioOutputChip extends StatelessWidget {
         final l10n = AppLocalizations.of(context);
         final status = usbAudioStatusNotifier.value;
         final exclusive = usbExclusivePlaybackStateNotifier.value;
-        final outputRate = formatOutputSampleRate(status, l10n);
-        final outputName = _shortOutputName(status, l10n);
-        final bitDepth = _bitDepthLabel(status, l10n);
-        final chipColor = _chipColor(color);
-        final dotColor = _outputDotColor(status, exclusive);
-        // 流式独占缓冲中：胶囊首段临时显示缓冲提示，避免下载没跟上时看似死机
-        final buffering = exclusive.active && exclusive.buffering;
+        final buffering =
+            exclusive.active && exclusive.playing && exclusive.buffering;
+        final indicator = _outputIndicatorColor(status, exclusive, color);
+        final route = formatSharedOutputDevice(outputInfo, l10n);
+        String device = route;
+        if (exclusive.active) {
+          final product = status.productName?.trim();
+          device = product != null && product.isNotEmpty
+              ? product
+              : _activeUsbDevice(status)?.name ?? l10n.usbExclusive;
+        } else if (route == l10n.outputNotMeasured) {
+          device = status.androidSdk < 33 && status.outputDeviceName != null
+              ? formatOutputDeviceName(status, l10n)
+              : l10n.sharedOutputMode;
+        }
+        final shared = sharedPlayerFormat(playback, l10n);
+        final depth = exclusive.decodedBitDepth ?? exclusive.bitDepth;
+        final detail = !exclusive.active
+            ? shared == null
+                  ? ''
+                  : '${shared.rate} · ${shared.depth}'
+            : buffering
+            ? l10n.usbStreamingBuffering
+            : [
+                if ((exclusive.sampleRate ?? 0) > 0)
+                  formatSampleRate(exclusive.sampleRate, l10n),
+                if (exclusive.bitDepth == 1)
+                  _outputEncodingLabel(exclusive, compact: true)
+                else if (depth != null && depth > 0)
+                  l10n.pcmIntegerContainer(depth),
+              ].join(' · ');
 
         return Center(
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(999),
-              onTap: () {
-                tryVibrate();
-                showAudioOutputSheet(context);
-              },
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 320),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 9,
-                ),
-                decoration: BoxDecoration(
-                  color: chipColor,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: color.withAlpha(62)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withAlpha(34),
-                      blurRadius: 14,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _PulseDot(color: dotColor),
-                    const SizedBox(width: 9),
-                    Flexible(
-                      child: Text(
-                        !exclusive.active
-                            ? '${l10n.sharedOutputMode}  |  $outputName'
-                            : buffering
-                            ? '${l10n.usbStreamingBuffering}  |  $bitDepth  |  $outputName'
-                            : '$outputRate  |  $bitDepth  |  $outputName',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: color.withAlpha(232),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0,
+          child: Semantics(
+            button: true,
+            label: l10n.audioOutput,
+            child: Material(
+              color: _chipColor(color),
+              shape: StadiumBorder(
+                side: BorderSide(color: color.withAlpha(42)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  tryVibrate();
+                  showAudioOutputSheet(context);
+                },
+                child: Container(
+                  constraints: const BoxConstraints(
+                    maxWidth: 320,
+                    minHeight: 36,
+                  ),
+                  padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: indicator,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: indicator.withAlpha(140),
+                              blurRadius: 12,
+                              spreadRadius: 2,
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 7),
-                    Icon(
-                      Icons.tune_rounded,
-                      size: 17,
-                      color: color.withAlpha(214),
-                    ),
-                  ],
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          device,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (detail.isNotEmpty)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 156),
+                          child: Text(
+                            '  ·  $detail',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: color.withAlpha(222),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(width: 5),
+                      Icon(
+                        Icons.expand_more_rounded,
+                        size: 17,
+                        color: color.withAlpha(190),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -484,6 +567,7 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 800),
       barrierColor: _barrierColor(),
       backgroundColor: Colors.transparent,
       builder: (context) => ListenableBuilder(
@@ -796,196 +880,178 @@ class _AudioOutputSheetState extends State<_AudioOutputSheet> {
         final source = outputInfo['source'] is Map
             ? outputInfo['source'] as Map
             : const {};
-        final showPcmDepths = exclusive.active && exclusive.bitDepth != 1;
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 12,
-            right: 12,
-            bottom: MediaQuery.viewInsetsOf(context).bottom + 12,
-          ),
-          child: Material(
-            color: background,
-            borderRadius: BorderRadius.circular(28),
-            clipBehavior: Clip.antiAlias,
-            child: Container(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.heightOf(context) * 0.82,
+        final wide = MediaQuery.widthOf(context) >= 600;
+        final device = exclusive.active
+            ? formatOutputDeviceName(status, l10n)
+            : formatSharedOutputDevice(outputInfo, l10n);
+        final mode = exclusive.active
+            ? l10n.usbExclusive
+            : l10n.sharedOutputMode;
+        final rate = source['sampleRate'] as int? ?? song?.samplerate;
+        final depth = song?.isDsd == true
+            ? 1
+            : exclusive.active
+            ? exclusive.sourceBitDepth
+            : source['validBits'] as int?;
+        final sourceFormat = [
+          if (song?.format?.isNotEmpty == true) song!.format!.toUpperCase(),
+          if (rate != null && rate > 0) formatSampleRate(rate, l10n),
+          if (depth != null && depth > 1) l10n.pcmIntegerContainer(depth),
+        ].join(' · ');
+        final syncPending = _debouncedSyncPending(
+          exclusive.active && exclusive.hardwareVolumeSyncPending,
+        );
+        final inputCard = _SignalSection(
+          title: l10n.audioSource,
+          accent: highlight,
+          foreground: foreground,
+          muted: muted,
+          surface: surface,
+          border: border,
+          rows: [
+            _InfoRow(l10n.fileLabel, _sourcePathLabel(song, l10n)),
+            if (sourceFormat.isNotEmpty) _InfoRow(l10n.format, sourceFormat),
+            if ((song?.bitrate ?? 0) > 0)
+              _InfoRow(l10n.bitrate, formatBitrate(song?.bitrate, l10n)),
+          ],
+        );
+        final outputCard = _SignalSection(
+          title: l10n.signalOutput,
+          accent: highlight,
+          foreground: foreground,
+          muted: muted,
+          surface: surface,
+          border: border,
+          rows: [
+            _InfoRow(l10n.outputMode, mode),
+            if (!exclusive.active)
+              _InfoRow(
+                l10n.playerOutput,
+                formatSharedPlayerOutput(playback, l10n),
+              )
+            else ...[
+              if (exclusive.playing && exclusive.buffering)
+                _InfoRow(l10n.bufferingLabel, l10n.usbStreamingBufferingDetail),
+              _InfoRow(l10n.encoding, _outputEncodingLabel(exclusive)),
+              if (exclusive.sampleRate != null)
+                _InfoRow(
+                  l10n.outputSampleRate,
+                  formatSampleRate(exclusive.sampleRate, l10n),
+                ),
+              if (exclusive.bitDepth != 1 && exclusive.decodedBitDepth != null)
+                _InfoRow(
+                  l10n.decodedBitDepth,
+                  formatUsbBitDepth(exclusive.decodedBitDepth, l10n),
+                ),
+              if (exclusive.bitDepth != 1 && exclusive.usbBitDepth != null)
+                _InfoRow(
+                  l10n.usbSlotBitDepth,
+                  formatUsbBitDepth(exclusive.usbBitDepth, l10n),
+                ),
+              _InfoRow(
+                l10n.volumeControl,
+                _volumeStatusLabel(exclusive, l10n, syncPending),
               ),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: border),
-              ),
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
-                children: [
-                  Center(
-                    child: Container(
-                      width: 44,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: foreground.withAlpha(45),
-                        borderRadius: BorderRadius.circular(99),
+              if (_exclusiveBitPerfect(exclusive))
+                _InfoRow(l10n.processingChain, l10n.bitPerfectDirect),
+            ],
+            _InfoRow(l10n.replayGain, formatReplayGainStatus(replayGain, l10n)),
+          ],
+        );
+
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Material(
+              color: background,
+              borderRadius: BorderRadius.circular(24),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight:
+                      MediaQuery.heightOf(context) * (wide ? 0.94 : 0.82),
+                ),
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: foreground.withAlpha(50),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      _OutputGlyph(active: status.supported, accent: highlight),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.audioOutput,
-                              style: TextStyle(
-                                color: foreground,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0,
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        _OutputGlyph(
+                          active: exclusive.active,
+                          accent: highlight,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.audioOutput,
+                                style: TextStyle(
+                                  color: foreground,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              exclusive.active
-                                  ? formatOutputDeviceName(status, l10n)
-                                  : formatSharedOutputDevice(outputInfo, l10n),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: muted, fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  _SignalSection(
-                    title: l10n.audioSource,
-                    accent: highlight,
-                    foreground: foreground,
-                    muted: muted,
-                    surface: surface,
-                    border: border,
-                    rows: [
-                      _InfoRow(l10n.fileLabel, _sourcePathLabel(song, l10n)),
-                      _InfoRow(
-                        l10n.inputSampleRate,
-                        formatSampleRate(
-                          source['sampleRate'] as int? ?? song?.samplerate,
-                          l10n,
-                        ),
-                      ),
-                      _InfoRow(
-                        l10n.format,
-                        song?.format?.toUpperCase() ?? l10n.unknown,
-                      ),
-                      _InfoRow(
-                        l10n.bitrate,
-                        formatBitrate(song?.bitrate, l10n),
-                      ),
-                      if (!exclusive.active)
-                        _InfoRow(
-                          l10n.sourceBitDepth,
-                          song?.isDsd == true
-                              ? '1 bit'
-                              : source['validBits'] is int
-                              ? formatUsbBitDepth(
-                                  source['validBits'] as int,
-                                  l10n,
-                                )
-                              : l10n.outputNotMeasured,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _SignalSection(
-                    title: l10n.signalOutput,
-                    accent: status.supported ? highlight : muted,
-                    foreground: foreground,
-                    muted: muted,
-                    surface: surface,
-                    border: border,
-                    rows: [
-                      if (!exclusive.active) ...[
-                        _InfoRow(
-                          l10n.playerOutput,
-                          formatSharedPlayerOutput(playback, l10n),
-                        ),
-                        _InfoRow(
-                          l10n.deviceLabel,
-                          formatSharedOutputDevice(outputInfo, l10n),
-                        ),
-                        _InfoRow(l10n.outputMode, l10n.sharedOutputMode),
-                        _InfoRow(
-                          l10n.systemOutputFormat,
-                          l10n.outputNotMeasured,
-                        ),
-                      ] else ...[
-                        if (exclusive.active && exclusive.buffering)
-                          _InfoRow(
-                            l10n.bufferingLabel,
-                            l10n.usbStreamingBufferingDetail,
+                              if (device.isNotEmpty &&
+                                  device != l10n.outputNotMeasured)
+                                Text(
+                                  device,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: muted, fontSize: 14),
+                                ),
+                            ],
                           ),
-                        _InfoRow(
-                          l10n.outputPort,
-                          _outputPortLabel(status, l10n),
                         ),
-                        _InfoRow(
-                          l10n.outputSampleRate,
-                          formatOutputSampleRate(status, l10n),
-                        ),
-                        _InfoRow(
-                          l10n.encoding,
-                          _outputEncodingLabel(status, l10n),
-                        ),
-                        if (showPcmDepths)
-                          _InfoRow(
-                            l10n.sourceBitDepth,
-                            formatUsbBitDepth(exclusive.sourceBitDepth, l10n),
-                          ),
-                        if (showPcmDepths)
-                          _InfoRow(
-                            l10n.decodedBitDepth,
-                            formatUsbBitDepth(exclusive.decodedBitDepth, l10n),
-                          ),
-                        if (showPcmDepths)
-                          _InfoRow(
-                            l10n.usbSlotBitDepth,
-                            formatUsbBitDepth(exclusive.usbBitDepth, l10n),
-                          ),
-                        _InfoRow(
-                          'Bit-perfect',
-                          _bitPerfectStatusLabel(
-                            status,
-                            l10n,
-                            showSyncPending: _debouncedSyncPending(
-                              exclusive.active &&
-                                  exclusive.hardwareVolumeSyncPending,
-                            ),
-                          ),
+                        IconButton(
+                          color: foreground,
+                          icon: const Icon(Icons.close_rounded, size: 21),
+                          onPressed: () => Navigator.of(context).pop(),
                         ),
                       ],
-                      _InfoRow(
-                        l10n.replayGain,
-                        formatReplayGainStatus(replayGain, l10n),
+                    ),
+                    const SizedBox(height: 14),
+                    if (wide)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: inputCard),
+                          const SizedBox(width: 12),
+                          Expanded(child: outputCard),
+                        ],
+                      )
+                    else ...[
+                      inputCard,
+                      const SizedBox(height: 10),
+                      outputCard,
+                    ],
+                    if (!exclusive.active) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        l10n.sharedOutputInfo,
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 13,
+                          height: 1.35,
+                        ),
                       ),
                     ],
-                  ),
-                  if (!exclusive.active) ...[
-                    const SizedBox(height: 14),
-                    Text(
-                      l10n.sharedOutputInfo,
-                      style: TextStyle(
-                        color: muted,
-                        fontSize: 12,
-                        height: 1.45,
-                      ),
-                    ),
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -1023,93 +1089,45 @@ class _SignalSection extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: border),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Column(
-            children: [
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              Container(
-                width: 2,
-                height: 78,
-                margin: const EdgeInsets.only(top: 6),
-                decoration: BoxDecoration(
-                  color: accent.withAlpha(76),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-            ],
+          Text(
+            title,
+            style: TextStyle(
+              color: accent,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: foreground.withAlpha(232),
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(top: 9),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      row.label,
+                      style: TextStyle(color: muted, fontSize: 14),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                for (final row in rows)
-                  _InfoLine(row: row, foreground: foreground, muted: muted),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoLine extends StatelessWidget {
-  final _InfoRow row;
-  final Color foreground;
-  final Color muted;
-
-  const _InfoLine({
-    required this.row,
-    required this.foreground,
-    required this.muted,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 7),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 86,
-            child: Text(
-              row.label,
-              style: TextStyle(color: muted.withAlpha(150), fontSize: 13),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              row.value,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: foreground.withAlpha(222),
-                fontSize: 13,
-                height: 1.25,
-                fontWeight: FontWeight.w600,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      row.value,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        color: foreground,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
         ],
       ),
     );
@@ -1146,40 +1164,13 @@ class _OutputGlyph extends StatelessWidget {
   }
 }
 
-class _PulseDot extends StatelessWidget {
-  final Color color;
-
-  const _PulseDot({required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
-        boxShadow: [
-          BoxShadow(
-            color: color.withAlpha(140),
-            blurRadius: 12,
-            spreadRadius: 2,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 胶囊左侧状态指示灯颜色：独占 PCM 绿、独占位深压窄橙、独占 DSD 蓝、
-/// 开了独占却未生效(失败)红、非独占(系统输出)白。这是状态语义灯，
-/// 独立于跟随封面的主题配色。
-Color _outputDotColor(
+/// 普通共享输出跟随封面配色，独占和异常状态保留各自的提示色。
+Color _outputIndicatorColor(
   UsbAudioStatus status,
   UsbExclusivePlaybackState exclusive,
+  Color foreground,
 ) {
-  final perfMode = usbAudioPreferences.performanceModeNotifier.value;
-  if (perfMode && exclusive.active) {
+  if (exclusive.active) {
     // DoP/Native 的 DSD 是 1-bit 流，恒位完美，走蓝
     if (exclusive.bitDepth == 1) {
       return const Color(0xFF3B82F6); // DSD 蓝
@@ -1199,11 +1190,11 @@ Color _outputDotColor(
   if (status.preferredBitPerfect) {
     return const Color(0xFFFFCC00); // 黄
   }
-  if (perfMode && status.supported) {
+  if (usbAudioPreferences.performanceModeNotifier.value && status.supported) {
     // 已开独占且连着 DAC，独占与系统无损都没生效 = 失败/回退
     return const Color(0xFFFF3B30); // 红
   }
-  return Colors.white; // 非独占普通输出
+  return foreground;
 }
 
 /// 独占是否真正位完美：DSD/DoP 引擎强制旁路恒位完美；PCM 只有音量方式为
@@ -1211,8 +1202,7 @@ Color _outputDotColor(
 bool _exclusiveBitPerfect(UsbExclusivePlaybackState exclusive) {
   if (!exclusive.active) return false;
   if (exclusive.bitDepth == 1) return true;
-  if (exclusive.bitPerfect != null) return exclusive.bitPerfect!;
-  return !exclusive.digitalVolumeActive;
+  return exclusive.bitPerfect == true && !_exclusiveBitDepthNarrowed(exclusive);
 }
 
 /// 位深是否被压窄（真丢数据）：解码低于源位深（如 24-bit 源解成 16-bit）
@@ -1286,84 +1276,49 @@ String _exclusiveStatusLabel(UsbAudioStatus status, AppLocalizations l10n) {
   return l10n.connectedNotConfirmed;
 }
 
-String _bitDepthLabel(UsbAudioStatus status, AppLocalizations l10n) {
-  final exclusive = usbExclusivePlaybackStateNotifier.value;
-  if (exclusive.active && exclusive.bitDepth != null) {
-    // DoP 激活时 bitDepth=1（DSD 是 1-bit 流）
-    if (exclusive.bitDepth == 1) return '1 bit';
-    return formatUsbBitDepth(
-      exclusive.decodedBitDepth ?? exclusive.bitDepth,
-      l10n,
-    );
-  }
-
-  final encoding = status.preferredEncoding ?? status.outputEncoding;
-  if (encoding == 'pcm_float') return '32 bits';
-  if (encoding == 'pcm_32bit') return '32 bits';
-  if (encoding == 'pcm_24bit_packed') return '24 bits';
-  if (encoding == 'pcm_16bit') return '16 bits';
-  return l10n.unknown;
-}
-
 String formatUsbBitDepth(int? bitDepth, AppLocalizations l10n) {
   return bitDepth == null ? l10n.unknown : '$bitDepth bits';
 }
 
-String _outputEncodingLabel(UsbAudioStatus status, AppLocalizations l10n) {
-  final exclusive = usbExclusivePlaybackStateNotifier.value;
-  // 独占直驱 DSD 时按 DoP/Native 呈现，而非 PCM（bitDepth=1 是 DSD 1-bit 流，
-  // format 形如 "dsf(DoP)"/"dff(Native)"）
-  if (exclusive.active && exclusive.bitDepth == 1) {
-    final mode = (exclusive.format ?? '').contains('Native') ? 'Native' : 'DoP';
-    return 'DSD ($mode)';
-  }
-  final encoding = status.preferredEncoding ?? status.outputEncoding;
-  if (encoding == null) return l10n.pcmSystemDefault;
-  final bitDepth = _bitDepthLabel(status, l10n);
-  return bitDepth == l10n.unknown ? encoding : 'PCM / $bitDepth';
-}
-
-String _bitPerfectStatusLabel(
-  UsbAudioStatus status,
-  AppLocalizations l10n, {
-  bool showSyncPending = true,
+String _outputEncodingLabel(
+  UsbExclusivePlaybackState exclusive, {
+  bool compact = false,
 }) {
-  final exclusive = usbExclusivePlaybackStateNotifier.value;
-  // 独占直驱时反映独占真实位完美状态；非独占回退系统共享链路偏好
-  if (exclusive.active) {
-    var processing = exclusive.hardwareVolumeActive
-        ? l10n.volumeControlDac
-        : exclusive.digitalVolumeActive
-        ? l10n.volumeControlDigital
-        : l10n.volumeControlRaw;
-    if (exclusive.hardwareVolumeFrozen) {
-      processing = '$processing (${l10n.hardwareVolumeFrozen})';
-    } else if (exclusive.hardwareVolumeSyncPending) {
-      // 去抖窗口内（showSyncPending=false）不加任何瞬态后缀：写入在途时
-      // “未验证”也必然短暂为真，落到下一分支同样会闪
-      if (showSyncPending) {
-        processing = '$processing (${l10n.hardwareVolumeSyncPending})';
-      }
-    } else if (exclusive.hardwareVolumeActive &&
-        exclusive.hardwareVolumeUnverified) {
-      processing = '$processing (${l10n.hardwareVolumeUnverified})';
-    }
-    // 只在位深真被压窄（丢数据）时提示；槽位无损加宽（16-in-24/32）不算，
-    // 且不被数字音量状态遮蔽——两者是独立的信息。
-    if (_exclusiveBitDepthNarrowed(exclusive)) {
-      processing = '$processing · ${l10n.bitDepthConverted}';
-    }
-    return processing;
-  }
-  return status.preferredBitPerfect
-      ? l10n.requested
-      : status.supported
-      ? l10n.notEnabled
-      : l10n.unavailable;
+  if (exclusive.bitDepth != 1) return 'PCM';
+  final format = exclusive.format ?? '';
+  if (format.contains('Native')) return compact ? 'Native' : 'DSD (Native)';
+  if (format.contains('DoP')) return compact ? 'DoP' : 'DSD (DoP)';
+  return 'DSD';
 }
 
-String _outputPortLabel(UsbAudioStatus status, AppLocalizations l10n) {
-  return formatOutputPortLabel(status, l10n);
+String _volumeStatusLabel(
+  UsbExclusivePlaybackState exclusive,
+  AppLocalizations l10n,
+  bool showSyncPending,
+) {
+  var processing = exclusive.hardwareVolumeActive
+      ? l10n.volumeControlDac
+      : exclusive.digitalVolumeActive
+      ? l10n.volumeControlDigital
+      : l10n.volumeControlRaw;
+  if (exclusive.hardwareVolumeFrozen) {
+    processing = '$processing (${l10n.hardwareVolumeFrozen})';
+  } else if (exclusive.hardwareVolumeSyncPending) {
+    // 去抖窗口内（showSyncPending=false）不加任何瞬态后缀：写入在途时
+    // “未验证”也必然短暂为真，落到下一分支同样会闪
+    if (showSyncPending) {
+      processing = '$processing (${l10n.hardwareVolumeSyncPending})';
+    }
+  } else if (exclusive.hardwareVolumeActive &&
+      exclusive.hardwareVolumeUnverified) {
+    processing = '$processing (${l10n.hardwareVolumeUnverified})';
+  }
+  // 只在位深真被压窄（丢数据）时提示；槽位无损加宽（16-in-24/32）不算，
+  // 且不被数字音量状态遮蔽——两者是独立的信息。
+  if (_exclusiveBitDepthNarrowed(exclusive)) {
+    processing = '$processing · ${l10n.bitDepthConverted}';
+  }
+  return processing;
 }
 
 String _sourcePathLabel(MyAudioMetadata? song, AppLocalizations l10n) {

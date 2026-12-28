@@ -2063,7 +2063,7 @@ abstract class AppLocalizations {
   /// No description provided for @sharedOutputInfo.
   ///
   /// In en, this message translates to:
-  /// **'Player output is PCM sent to the system. The final output may be resampled or processed by audio effects. Container size does not indicate the source\'s effective bit depth.'**
+  /// **'Player output is the PCM sent to the system. The system may resample it or apply effects.'**
   String get sharedOutputInfo;
 
   /// No description provided for @pcmIntegerContainer.

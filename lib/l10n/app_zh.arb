@@ -327,7 +327,7 @@
   "systemOutputFormat": "系统最终格式",
   "playbackOpenFailed": "播放打开失败",
   "audioOutputLoading": "正在读取播放输出…",
-  "sharedOutputInfo": "播放器输出是交给系统的 PCM，最终输出可能经过重采样和音效处理。容器位数不代表音源有效位深。",
+  "sharedOutputInfo": "播放器输出为交给系统的 PCM，系统仍可能重采样或添加音效。",
   "pcmIntegerContainer": "{bits}-bit",
   "pcmFloatContainer": "{bits} 位浮点",
   "outputPort": "输出端口",
