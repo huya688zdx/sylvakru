@@ -1398,7 +1398,12 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     if (currentSong != null) {
       final tmpCurrentSong = library.id2Song[currentSong.id];
       if (tmpCurrentSong != null) {
-        await _setLyricsAndUpdateColors(tmpCurrentSong);
+        final generation = _loadGeneration;
+        await setParsedLyrics(tmpCurrentSong);
+        final color = await computeColor(tmpCurrentSong.picture);
+        if (generation != _loadGeneration) return;
+        _applyCoverColor(color);
+        _superLyric.updateLines(tmpCurrentSong.parsedLyrics!.lines);
         currentSongNotifier.value = tmpCurrentSong;
         currentIndex = playQueue.indexOf(tmpCurrentSong);
         updateServiceMediaItem(tmpCurrentSong);
@@ -1415,16 +1420,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     saveAllStates();
   }
 
-  Future<void> _setLyricsAndUpdateColors(
-    MyAudioMetadata song, {
-    int? generation,
-  }) async {
-    await setParsedLyrics(song);
-    final coverArtColor = await computeColor(song.picture);
-    // 异步获取期间用户已切到别的歌：不把过期配色覆盖到当前界面
-    if (generation != null && generation != _loadGeneration) {
-      return;
-    }
+  void _applyCoverColor(Color coverArtColor) {
     currentCoverArtColor = coverArtColor;
     updateHoverFocusColor();
     contrastColorTheme = ContrastColorGenerator.generate(currentCoverArtColor);
@@ -1545,13 +1541,23 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     if (playWhenReady) unawaited(updateIsPlaying(true));
 
     unawaited(library.supplementReplayGainForPlayback(currentSong));
-    // 歌词/封面色可能走网络：不阻塞切歌，先更新当前曲目并继续起播，
-    // 就绪后再刷新歌词与配色（setParsedLyrics 在首个 await 前已给
-    // parsedLyrics 赋占位对象，歌词页此时直接读是安全的）
-    final lyricsAndColorsReady = _setLyricsAndUpdateColors(
-      currentSong,
-      generation: generation,
-    );
+    // 取色不等待网络歌词。命中缓存时在切换曲目之前就应用对应配色。
+    final lyricsReady = setParsedLyrics(currentSong);
+    final lyricsPending = currentSong.parsedLyrics!.lines.isEmpty;
+    final picture = currentSong.picture;
+    _applyCoverColor(picture.color ?? Colors.grey);
+    if (picture.color == null) {
+      unawaited(computeColor(picture).then((color) {
+        if (generation != _loadGeneration || currentSong.picture != picture) {
+          return;
+        }
+        _applyCoverColor(color);
+        if (viewModeNotifier.value == .bigPicture && useCurrentSongForBg) {
+          colorManager.updateBigPictureRelatedColors(picture);
+        }
+        updateLyricsNotifier.value++;
+      }));
+    }
     _currentReplayGain = replayGainFor(
       currentSong,
       usbAudioPreferences.replayGainModeNotifier.value,
@@ -1562,9 +1568,9 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
 
     currentSongNotifier.value = currentSong;
     unawaited(
-      lyricsAndColorsReady
+      lyricsReady
           .then((_) {
-            if (generation != _loadGeneration) {
+            if (!lyricsPending || generation != _loadGeneration) {
               return;
             }
             _superLyric.updateLines(currentSong.parsedLyrics!.lines);
@@ -1574,7 +1580,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
             }
           })
           .catchError((Object error) {
-            logger.output("set lyrics and colors failed:$error");
+            logger.output("set lyrics failed:$error");
           }),
     );
 

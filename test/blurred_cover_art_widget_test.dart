@@ -86,6 +86,19 @@ void main() {
 
   tearDownAll(() => app.appSupportDir.delete(recursive: true));
 
+  testWidgets('同一云端封面的不同曲目等待加载后取到相同颜色', (tester) async {
+    streamClient = _PictureClient(_png(255, 0));
+    final first = MyPicture('album');
+    final second = MyPicture('album');
+    await tester.runAsync(() async {
+      final pending = computeColor(first);
+      expect(computeColor(first), same(pending));
+      final colors = await Future.wait([pending, computeColor(second)]);
+      expect(colors.first.toARGB32(), 0xffff0000);
+      expect(colors.last, colors.first);
+    });
+  });
+
   testWidgets('背景共享缓存，封面重置和对象替换后更新图片', (tester) async {
     final client = _PictureClient(_png(255, 0));
     streamClient = client;

@@ -23,6 +23,7 @@ class MyPicture {
   bool isExist = false;
   String path = '';
   Color? color;
+  Future<Color>? _pendingColor;
   Color? lowerLuminance;
 
   final changeNotifier = ValueNotifier(0);
@@ -55,6 +56,7 @@ class MyPicture {
     isLoaded = false;
     isExist = false;
     color = null;
+    _pendingColor = null;
     lowerLuminance = null;
     pictureLoadScheduler.resetPicture(this);
     changeNotifier.value++;
@@ -65,14 +67,23 @@ Future<void> loadPictureSafe(MyPicture picture, {int? widgetId}) async {
   if (picture.isLoaded) {
     return;
   }
-  return pictureLoadScheduler.load(
+  final revision = picture.changeNotifier.value;
+  await pictureLoadScheduler.load(
     picture.id,
     () => _loadPicture(picture),
     widgetId,
   );
+  // 同一张云端专辑封面可能有多个对象，调度器只会加载其中一个。
+  if (!picture.isLoaded && revision == picture.changeNotifier.value) {
+    final exists = await File(picture.path).exists();
+    if (revision != picture.changeNotifier.value) return;
+    picture.isExist = exists;
+    picture.isLoaded = true;
+  }
 }
 
 Future<void> _loadPicture(MyPicture picture) async {
+  final revision = picture.changeNotifier.value;
   try {
     Uint8List? bytes;
 
@@ -96,12 +107,14 @@ Future<void> _loadPicture(MyPicture picture) async {
         break;
     }
 
+    if (picture.changeNotifier.value != revision) return;
     if (bytes != null) {
       File pictureFile = File(picture.path);
       if (!await pictureFile.exists()) {
         await pictureFile.create(recursive: true);
       }
       await pictureFile.writeAsBytes(bytes);
+      if (picture.changeNotifier.value != revision) return;
       picture.isExist = true;
     }
   } catch (e) {
@@ -110,29 +123,30 @@ Future<void> _loadPicture(MyPicture picture) async {
   picture.isLoaded = true;
 }
 
-Future<Color> computeColor(MyPicture? picture) async {
-  if (picture?.color != null) {
-    return picture!.color!;
-  }
-  Uint8List? bytes;
-  if (picture != null) {
-    await loadPictureSafe(picture);
-  }
+Future<Color> computeColor(MyPicture? picture) {
+  if (picture == null) return Future.value(Colors.grey);
+  if (picture.color != null) return Future.value(picture.color!);
+  final revision = picture.changeNotifier.value;
+  return picture._pendingColor ??= _readColor(picture, revision).whenComplete(() {
+    if (picture.changeNotifier.value == revision) picture._pendingColor = null;
+  });
+}
 
-  if (picture?.isExist == true) {
-    File pictureFile = File(picture!.path);
-    if (await pictureFile.exists()) {
-      bytes = await pictureFile.readAsBytes();
+Future<Color> _readColor(MyPicture picture, int revision) async {
+  Uint8List? bytes;
+  await loadPictureSafe(picture);
+
+  if (picture.isExist) {
+    try {
+      bytes = await File(picture.path).readAsBytes();
+    } on FileSystemException catch (error) {
+      logger.output(error.toString());
     }
   }
 
-  if (bytes == null) {
-    picture?.color = Colors.grey;
-    return Colors.grey;
-  }
-
-  final color = await _calculateAverageColor(bytes);
-  picture!.color = color;
+  final color = bytes == null ? Colors.grey : await _calculateAverageColor(bytes);
+  if (picture.changeNotifier.value != revision) return computeColor(picture);
+  picture.color = color;
 
   double r = color.r;
   double g = color.g;

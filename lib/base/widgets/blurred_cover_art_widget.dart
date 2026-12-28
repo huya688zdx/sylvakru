@@ -89,21 +89,18 @@ class _BlurredCoverArtWidgetState extends State<BlurredCoverArtWidget> {
             picture,
             picture.changeNotifier.value,
             '${picture.path}|${canvasWidth}x$canvasHeight'
-                '|${sigmaX.toStringAsFixed(1)}|${sigmaY.toStringAsFixed(1)}'
-                '|${widget.color.toARGB32()}',
+                '|${sigmaX.toStringAsFixed(1)}|${sigmaY.toStringAsFixed(1)}',
           );
           if (key == _renderedKey) {
             // 切回已显示的封面时，丢弃中途切歌留下的异步结果。
             _pendingKey = null;
           } else if (key != _pendingKey) {
             _pendingKey = key;
-            final color = widget.color;
             // 微任务里再取图，避免在 build 期间同步 setState
             Future.microtask(
               () => _prepare(
                 key,
                 picture,
-                color,
                 canvasWidth,
                 canvasHeight,
                 sigmaX,
@@ -112,9 +109,14 @@ class _BlurredCoverArtWidgetState extends State<BlurredCoverArtWidget> {
             );
           }
 
-          // 换歌时保留旧图直到新图就绪，对齐原 Image 的 gaplessPlayback 行为。
-          if (_image != null) {
-            return RawImage(image: _image, fit: BoxFit.fill);
+          // 底色单独绘制，取色完成无需重新模糊，也不会把旧图叠在新底色上。
+          if (_pendingKey != null || _image != null) {
+            return ColoredBox(
+              color: widget.color,
+              child: _pendingKey == null
+                  ? RawImage(image: _image, fit: BoxFit.fill)
+                  : null,
+            );
           }
         }
         return ClipRect(
@@ -139,7 +141,6 @@ class _BlurredCoverArtWidgetState extends State<BlurredCoverArtWidget> {
   Future<void> _prepare(
     (MyPicture, int, String) key,
     MyPicture picture,
-    Color color,
     int canvasWidth,
     int canvasHeight,
     double sigmaX,
@@ -169,7 +170,6 @@ class _BlurredCoverArtWidgetState extends State<BlurredCoverArtWidget> {
           try {
             final image = await _renderBlurred(
               picture.path,
-              color,
               canvasWidth,
               canvasHeight,
               sigmaX,
@@ -215,7 +215,6 @@ class _BlurredCoverArtWidgetState extends State<BlurredCoverArtWidget> {
 
   Future<ui.Image> _renderBlurred(
     String path,
-    Color color,
     int canvasWidth,
     int canvasHeight,
     double sigmaX,
@@ -248,8 +247,6 @@ class _BlurredCoverArtWidgetState extends State<BlurredCoverArtWidget> {
       );
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder, rect);
-      // 底色与原 CoverArtWidget 的 Material 底色一致
-      canvas.drawRect(rect, Paint()..color = color);
       canvas.saveLayer(
         rect,
         Paint()
