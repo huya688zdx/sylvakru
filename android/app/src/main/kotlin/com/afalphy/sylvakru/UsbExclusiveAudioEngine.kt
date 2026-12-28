@@ -863,7 +863,6 @@ class UsbExclusiveAudioEngine(
             updateSessionDiagnostics("transitionStage", "reuse")
             target = sessionTarget!!
             mainHandler.removeCallbacks(deferredCloseRunnable)
-            stopDopIdleFiller()
             // 热复用切歌一律不 flush：丢在途 URB 会瞬断 ISO 流——DSD 会让 DAC 掉出
             // DSD 模式重锁（咔嗒），PCM 会瞬间欠载出小音爆。旧缓冲（约一个水位）
             // 放完无缝续上新曲，与自然播完切歌（workerEndedAtEof）行为一致。
@@ -1124,6 +1123,8 @@ class UsbExclusiveAudioEngine(
         emitTransportTelemetry(target.packetsPerSecond, force = true)
 
         val workerNativeFormat = if (nativeDsd) nativeFormat else null
+        // 复用时让静音覆盖硬件音量确认的等待，直到新写线程准备接管。
+        if (reuseSession) stopDopIdleFiller()
         worker = Thread({
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
                 .onFailure { UsbDiagnostics.w(tag, "Failed to set USB audio thread priority: ${it.message}") }
@@ -3362,6 +3363,8 @@ class UsbExclusiveAudioEngine(
     }
 
     private fun awaitOldOutputDrain(startedAtMs: Long, timeoutMs: Long) {
+        // 换采样率时必须先停掉曲间静音，否则旧队列会一直被补满。
+        stopDopIdleFiller()
         while (true) {
             val pendingPackets = UsbExclusiveNative.transportTelemetry().getOrNull(0) ?: 0L
             val elapsedMs = SystemClock.elapsedRealtime() - startedAtMs
@@ -4307,7 +4310,7 @@ class UsbExclusiveAudioEngine(
             )
             if (preRollMs > 0) {
                 packetizer.write(dop.encodeSilence(usbSilenceFrames(frameRate, preRollMs)))
-                packetizer.flush()
+                packetizer.flushTransfer()
                 updateSessionDiagnostics("transitionStage", "new-silence-preroll")
             }
             var transitionAudioStarted = false
@@ -4371,8 +4374,10 @@ class UsbExclusiveAudioEngine(
                     // 结尾不足一帧的余量补 0x69，再垫约 200ms 静音把尾部完整送出，
                     // 同时盖住自动切歌的空窗，DAC 不掉出 DSD 模式
                     packetizer.write(dop.drain())
-                    packetizer.write(dop.encodeSilence(silenceFramesPerWrite * 20))
-                    packetizer.flush()
+                    repeat(20) {
+                        packetizer.write(dop.encodeSilence(silenceFramesPerWrite))
+                    }
+                    packetizer.flushTransfer()
                     naturalEofTailWritten = true
                     break
                 }
@@ -4399,7 +4404,7 @@ class UsbExclusiveAudioEngine(
                 val plan = activeTransitionSilencePlan
                 val tailFrames = usbSilenceFrames(frameRate, plan.oldFadeMs + plan.oldSilenceMs)
                 packetizer.write(dop.encodeSilence(tailFrames))
-                packetizer.flush()
+                packetizer.flushTransfer()
             }
 
             UsbDiagnostics.i(tag, "exclusive DSD playback reached end of stream.")
@@ -6069,7 +6074,9 @@ class UsbExclusiveAudioEngine(
             }
         }
 
-        private fun flushTransfer() {
+        // 只提交完整包。DSD 剩余帧留给后续数据续写，不能像 PCM 的 flush 那样
+        // 用零补满尾包，否则会破坏 DoP 标记或在 Native DSD 中插入非静音数据。
+        fun flushTransfer() {
             if (transferPacketCount == 0) {
                 return
             }
