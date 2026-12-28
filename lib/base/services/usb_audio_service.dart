@@ -50,6 +50,9 @@ class UsbAudioService {
   final MethodChannel _channel;
   final bool _isAndroid;
   String? _currentPlaybackId;
+  Future<bool?>? _volumeWrite;
+
+  bool get volumeWritePending => _volumeWrite != null;
 
   UsbAudioService({MethodChannel channel = _defaultChannel, bool? isAndroid})
     : _channel = channel,
@@ -245,25 +248,34 @@ class UsbAudioService {
     });
   }
 
-  /// 设置独占音量。原生层按 mode 选择 DAC 硬件音量、PCM 数字音量或原始电平。
-  Future<void> setExclusiveVolume({
+  /// 等原生处理结束。被新请求或切歌取代的结果返回 null。
+  Future<bool?> setExclusiveVolume({
     required double gain,
     required double replayGainDb,
     required String mode,
     required int dsdGainCompensationDb,
     required bool smoothHandoff,
   }) async {
-    if (!_isAndroid) {
-      return;
-    }
+    if (!_isAndroid) return false;
 
-    await _channel.invokeMethod<void>('setExclusiveVolume', {
+    final playbackId = _currentPlaybackId;
+    final write = _channel.invokeMethod<bool>('setExclusiveVolume', {
       'gainQ16': (gain.clamp(0.0, 1.0) * 65536).round(),
       'replayGainMilliDb': _replayGainMilliDb(replayGainDb),
       'mode': mode,
       'dsdGainCompensationDb': dsdGainCompensationDb.clamp(-12, 6),
       'smoothHandoff': smoothHandoff,
     });
+    _volumeWrite = write;
+    var applied = false;
+    try {
+      applied = await write == true;
+    } on PlatformException catch (error) {
+      logger.output("usb volume write failed:$error");
+    }
+    if (!identical(_volumeWrite, write)) return null;
+    _volumeWrite = null;
+    return playbackId == _currentPlaybackId ? applied : null;
   }
 
   Future<UsbExclusivePlaybackState> seekExclusivePlayback(Duration position) {

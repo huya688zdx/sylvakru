@@ -2280,11 +2280,14 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       return;
     }
 
-    _applyUserVolume(nextSafeUsbVolume(_appliedUserVolume, _volumeRampTarget));
+    if (!usbAudioService.volumeWritePending) {
+      _applyUserVolume(nextSafeUsbVolume(_appliedUserVolume, _volumeRampTarget));
+    }
     if (_appliedUserVolume + 0.000001 >= _volumeRampTarget) {
       return;
     }
     _volumeRampTimer ??= Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (usbAudioService.volumeWritePending) return;
       _applyUserVolume(
         nextSafeUsbVolume(_appliedUserVolume, _volumeRampTarget),
       );
@@ -2296,6 +2299,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
   }
 
   Future<void>? _applyUserVolume(double volume) {
+    final previous = _appliedUserVolume;
     final next = outputUserVolume(
       active: _usbExclusiveActive,
       requested: volume,
@@ -2313,7 +2317,10 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     _player.setVolume(perceptualGain * 100);
     Future<void>? write;
     if (_usbExclusiveActive) {
-      write = _applyUsbExclusiveVolume(usbExclusiveDigitalVolumeGain(next));
+      write = _applyUsbExclusiveVolume(
+        usbExclusiveDigitalVolumeGain(next),
+        previousVolume: previous,
+      );
     } else {
       unawaited(_applySharedReplayGain(perceptualGain));
     }
@@ -2442,6 +2449,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
   Future<void> _applyUsbExclusiveVolume(
     double digitalGain, {
     double maxIncreaseDb = _safeUsbVolumeIncreaseDb,
+    double? previousVolume,
   }) async {
     if (!_usbExclusiveActive) {
       return;
@@ -2456,17 +2464,31 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       adjustmentDb: _effectiveReplayGainDb(digitalGain) + dsdCompensationDb,
       maxIncreaseDb: maxIncreaseDb,
     );
-    _appliedOutputGain = transition.appliedGain;
-    await usbAudioService.setExclusiveVolume(
+    // 降低请求可能已在设备生效，即使回执丢失也不能从旧高值继续升。
+    if (transition.appliedGain < (_appliedOutputGain ?? 0)) {
+      _appliedOutputGain = transition.appliedGain;
+    }
+    final applied = await usbAudioService.setExclusiveVolume(
       gain: digitalGain,
       replayGainDb: transition.adjustmentDb - dsdCompensationDb,
       mode: usbAudioPreferences.volumeControlModeNotifier.value.name,
       dsdGainCompensationDb: dsdCompensationDb,
       smoothHandoff: usbAudioPreferences.volumeSmoothHandoffNotifier.value,
     );
-    if (_usbExclusiveActive) {
-      _publishExclusiveReplayGainState(usbExclusivePlaybackStateNotifier.value);
+    if (applied == null || !_usbExclusiveActive) return;
+    if (!applied) {
+      if (previousVolume != null && previousVolume < _appliedUserVolume) {
+        _appliedUserVolume = previousVolume;
+        _rememberUsbExclusiveVolume(previousVolume);
+        volumeNotifier.value = previousVolume;
+        _publishAndroidPlaybackInfo();
+      }
+      _cancelVolumeRamp();
+      _cancelOutputGainRamp();
+      return;
     }
+    _appliedOutputGain = transition.appliedGain;
+    _publishExclusiveReplayGainState(usbExclusivePlaybackStateNotifier.value);
     if (transition.needsRamp) {
       _scheduleOutputGainRamp(maxIncreaseDb);
     } else {
@@ -2482,6 +2504,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
       _,
     ) {
       if (_usbExclusiveActive) {
+        if (usbAudioService.volumeWritePending) return;
         _applyUsbExclusiveVolume(
           usbExclusiveDigitalVolumeGain(volumeNotifier.value),
           maxIncreaseDb: _outputGainRampStepDb,
@@ -2538,6 +2561,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
     // 连发的加音量事件只取当前一步，不排队补涨。减音量随时响应。
     if (direction == AndroidVolumeDirection.raise &&
         (loadingSong ||
+            usbAudioService.volumeWritePending ||
             state.hardwareVolumeSyncPending ||
             state.hardwareVolumeFrozen ||
             (_phoneVolumeKeyClock.isRunning &&

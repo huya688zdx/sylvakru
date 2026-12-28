@@ -105,8 +105,7 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
                         mode,
                         dsdGainCompensationDb,
                         smoothHandoff,
-                    )
-                    result.success(null)
+                    ) { applied -> runOnUiThread { result.success(applied) } }
                 }
                 "seekExclusivePlayback" -> {
                     val positionMs = call.argument<Number>("positionMs")?.toLong() ?: 0L

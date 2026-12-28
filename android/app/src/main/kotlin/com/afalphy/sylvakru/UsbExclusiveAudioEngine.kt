@@ -1215,6 +1215,7 @@ class UsbExclusiveAudioEngine(
         mode: String,
         dsdCompensationDb: Int,
         smoothHandoff: Boolean,
+        onComplete: (Boolean) -> Unit,
     ) {
         val request = UsbVolumeRequest(
             gainQ16 = gainQ16.coerceIn(0, UNITY_GAIN_Q16),
@@ -1225,18 +1226,24 @@ class UsbExclusiveAudioEngine(
             dsdCompensationDb = dsdCompensationDb.coerceIn(-12, 6),
             smoothHandoff = smoothHandoff,
             sessionGeneration = volumeSessionGeneration.get(),
+            onComplete = onComplete,
         )
         val isDsd = sessionDsdKind != null
         val start = synchronized(volumeCommandLock) {
             if (volumeCommandRunning) {
                 val running = checkNotNull(runningVolumeRequest)
+                // 连续减音量只替换目标，不把等待窗口无限向后推。
+                val previous = pendingVolumeRequest
+                if (previous == null) {
+                    pendingVolumeRequestUpdatedAtMs = SystemClock.elapsedRealtime()
+                }
                 pendingVolumeRequest = coalescedUsbVolumeRequest(
                     running,
                     pendingVolumeRequest,
                     request,
                     isDsd,
                 )
-                pendingVolumeRequestUpdatedAtMs = SystemClock.elapsedRealtime()
+                previous?.onComplete(false)
                 UsbDiagnostics.i(tag, "USB volume request coalesced into the pending target.")
                 false
             } else {
@@ -1250,13 +1257,13 @@ class UsbExclusiveAudioEngine(
         }
     }
 
-    private fun applyVolumeRequest(request: UsbVolumeRequest) {
+    private fun applyVolumeRequest(request: UsbVolumeRequest): Boolean {
         if (request.sessionGeneration != volumeSessionGeneration.get()) {
             UsbDiagnostics.i(
                 tag,
                 "Ignored a stale USB volume request generation=${request.sessionGeneration}.",
             )
-            return
+            return false
         }
         synchronized(volumeLock) {
             if (request.sessionGeneration != volumeSessionGeneration.get()) {
@@ -1264,7 +1271,7 @@ class UsbExclusiveAudioEngine(
                     tag,
                     "Ignored a stale USB volume request generation=${request.sessionGeneration}.",
                 )
-                return
+                return false
             }
             requestedVolumeGainQ16 = request.gainQ16
             requestedReplayGainMilliDb = request.replayGainMilliDb
@@ -1273,7 +1280,7 @@ class UsbExclusiveAudioEngine(
             volumeMode = request.mode
             val device = sessionDevice
             val target = sessionTarget
-            if (device != null && target != null && connection != null) {
+            val applied = if (device != null && target != null && connection != null) {
                 applyVolumeControl(
                     device,
                     target,
@@ -1294,13 +1301,14 @@ class UsbExclusiveAudioEngine(
                 } else {
                     UNITY_GAIN_Q16
                 }
+                false
             }
             if (request.sessionGeneration != volumeSessionGeneration.get()) {
                 UsbDiagnostics.i(
                     tag,
                     "Ignored a stale USB volume request generation=${request.sessionGeneration}.",
                 )
-                return
+                return false
             }
             UsbDiagnostics.i(
                 tag,
@@ -1338,6 +1346,7 @@ class UsbExclusiveAudioEngine(
                 pendingHardwareVolumeEvent?.let(emitHardwareVolume)
                 pendingHardwareVolumeEvent = null
             }
+            return applied && currentState["active"] == true
         }
     }
 
@@ -1404,14 +1413,16 @@ class UsbExclusiveAudioEngine(
                 tag,
                 "USB volume transaction started generation=${current.sessionGeneration}.",
             )
-            try {
+            val applied = try {
                 applyVolumeRequest(current)
             } catch (error: Exception) {
                 UsbDiagnostics.w(tag, "USB volume transaction failed: ${error.message}")
+                false
             }
+            current.onComplete(applied)
             UsbDiagnostics.i(
                 tag,
-                "USB volume transaction completed generation=${current.sessionGeneration}.",
+                "USB volume transaction completed generation=${current.sessionGeneration}, applied=$applied.",
             )
             lastCompletedProtocol = requestProtocol
             lastCompletedAtMs = SystemClock.elapsedRealtime()
@@ -1424,6 +1435,7 @@ class UsbExclusiveAudioEngine(
         }
         pendingPreservedPcmVerification = null
         synchronized(volumeCommandLock) {
+            pendingVolumeRequest?.onComplete(false)
             pendingVolumeRequest = null
             pendingVolumeRequestUpdatedAtMs = null
         }
@@ -1436,10 +1448,10 @@ class UsbExclusiveAudioEngine(
         quirk: DacQuirk,
         requestSessionGeneration: Long,
         forceSmoothPcmHandoff: Boolean = false,
-    ) {
+    ): Boolean {
         synchronized(volumeLock) {
             if (sessionDevice !== device || sessionTarget !== target || connection == null) {
-                return
+                return false
             }
             val wasHardwareActive = hardwareVolumeActive
             val wantsHardware = volumeMode == "auto" || volumeMode == "dac"
@@ -1505,7 +1517,7 @@ class UsbExclusiveAudioEngine(
                     if (settleDelayMs > 0) {
                         SystemClock.sleep(settleDelayMs)
                     }
-                    if (requestSessionGeneration != volumeSessionGeneration.get()) return
+                    if (requestSessionGeneration != volumeSessionGeneration.get()) return false
                     try {
                         fallbackReason = writeIbassoHidVolume(
                             device,
@@ -1737,6 +1749,9 @@ class UsbExclusiveAudioEngine(
                     "fallbackReason" to fallbackReason,
                 ),
             )
+            // 保留旧硬件值、冻结或等待读回都不能作为下一次渐升的起点。
+            return !hardwareVolumeFrozen && !hardwareVolumeSyncPending &&
+                (if (hardwareVolumeActive) fallbackReason == null else volumeControlEnabled)
         }
     }
 
@@ -3278,6 +3293,7 @@ class UsbExclusiveAudioEngine(
     }
 
     fun stop(): Map<String, Any?> {
+        invalidatePendingVolumeRequests()
         val keepSession = stopWorkerKeepingSession()
         if (keepSession && connection != null) {
             // PCM 与 DSD 都保持等时传输连续；强制清空在途 URB 会造成断流音爆。

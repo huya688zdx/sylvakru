@@ -133,6 +133,7 @@ internal data class UsbVolumeRequest(
     val dsdCompensationDb: Int,
     val smoothHandoff: Boolean,
     val sessionGeneration: Long,
+    val onComplete: (Boolean) -> Unit = {},
 )
 
 // 顺序与 native 侧 IbassoVolumeVerificationAction 一致（JNI 按序号传递，不得重排）

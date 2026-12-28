@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sylvakru/base/services/replay_gain.dart';
@@ -530,6 +532,29 @@ void main() {
     expect(receivedArguments, {'targetBufferMs': 1000});
   });
 
+  test('连续降音量只由最后一笔回执结束等待，旧回执不能推进渐升', () async {
+    final service = UsbAudioService(channel: channel, isAndroid: true);
+    final replies = [Completer<bool>(), Completer<bool>()];
+    var index = 0;
+    messenger.setMockMethodCallHandler(channel, (_) => replies[index++].future);
+    Future<bool?> write(double gain) => service.setExclusiveVolume(
+      gain: gain,
+      replayGainDb: 0,
+      mode: 'dac',
+      dsdGainCompensationDb: 0,
+      smoothHandoff: true,
+    );
+
+    final first = write(0.2);
+    final last = write(0.1);
+    replies.first.complete(true);
+    expect(await first, isNull);
+    expect(service.volumeWritePending, isTrue);
+    replies.last.complete(false);
+    expect(await last, isFalse);
+    expect(service.volumeWritePending, isFalse);
+  });
+
   test('setExclusiveVolume sends gain and control mode', () async {
     final service = UsbAudioService(channel: channel, isAndroid: true);
     Object? receivedArguments;
@@ -537,12 +562,12 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'setExclusiveVolume') {
         receivedArguments = call.arguments;
-        return null;
+        return true;
       }
       throw PlatformException(code: 'unexpected_method');
     });
 
-    await service.setExclusiveVolume(
+    final applied = await service.setExclusiveVolume(
       gain: 0.5,
       replayGainDb: -5.5,
       mode: 'dac',
@@ -550,6 +575,7 @@ void main() {
       smoothHandoff: false,
     );
 
+    expect(applied, isTrue);
     expect(receivedArguments, {
       'gainQ16': 32768,
       'replayGainMilliDb': -5500,
