@@ -167,7 +167,7 @@ class _PortraitLyricsPageState extends State<PortraitLyricsPage> {
                     topRight: Radius.circular(value ? screenTopRightRadius : 0),
                   ),
                 ),
-                clipBehavior: value ? .antiAliasWithSaveLayer : .antiAlias,
+                clipBehavior: .antiAlias,
                 child: child,
               );
             },

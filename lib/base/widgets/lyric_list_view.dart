@@ -637,7 +637,26 @@ class KaraokeTextState extends State<KaraokeText>
   Duration displayPosition = Duration.zero;
   DateTime lastSyncTime = DateTime.now();
 
+  late final List<ValueNotifier<double>> _progress;
   late Color textColor;
+
+  void _updateProgress() {
+    final position =
+        displayPosition +
+        Duration(
+          milliseconds: currentSongNotifier.value?.lyricsTimeOffset ?? 0,
+        );
+    final tokens = widget.line.tokens;
+    for (var i = 0; i < tokens.length; i++) {
+      final start = tokens[i].start;
+      final end = tokens[i].end ?? start;
+      _progress[i].value = position <= start
+          ? 0
+          : position >= end
+          ? 1
+          : (position - start).inMicroseconds / (end - start).inMicroseconds;
+    }
+  }
 
   void _playStateListener() {
     if (isPlayingNotifier.value) {
@@ -657,13 +676,17 @@ class KaraokeTextState extends State<KaraokeText>
     super.initState();
 
     displayPosition = widget.position;
+    _progress = List.generate(
+      widget.line.tokens.length,
+      (_) => ValueNotifier<double>(0),
+    );
+    _updateProgress();
     ticker = createTicker((_) {
       final now = DateTime.now();
 
-      setState(() {
-        displayPosition += now.difference(lastSyncTime);
-        lastSyncTime = now;
-      });
+      displayPosition += now.difference(lastSyncTime);
+      lastSyncTime = now;
+      _updateProgress();
     });
 
     isPlayingNotifier.addListener(_playStateListener);
@@ -683,6 +706,9 @@ class KaraokeTextState extends State<KaraokeText>
   void dispose() {
     isPlayingNotifier.removeListener(_playStateListener);
     ticker.dispose();
+    for (final progress in _progress) {
+      progress.dispose();
+    }
     super.dispose();
   }
 
@@ -695,29 +721,16 @@ class KaraokeTextState extends State<KaraokeText>
     };
     return RichText(
       textAlign: textAlign,
-      text: TextSpan(children: widget.line.tokens.map(buildTokenSpan).toList()),
+      text: TextSpan(
+        children: [
+          for (var i = 0; i < _progress.length; i++)
+            buildTokenSpan(widget.line.tokens[i], _progress[i]),
+        ],
+      ),
     );
   }
 
-  InlineSpan buildTokenSpan(LyricToken token) {
-    final start = token.start;
-    final end = token.end;
-
-    double progress;
-    final position =
-        displayPosition +
-        Duration(
-          milliseconds: currentSongNotifier.value?.lyricsTimeOffset ?? 0,
-        );
-    if (position <= start) {
-      progress = 0;
-    } else if (position >= end!) {
-      progress = 1;
-    } else {
-      progress =
-          (position - start).inMilliseconds / (end - start).inMilliseconds;
-    }
-
+  InlineSpan buildTokenSpan(LyricToken token, ValueNotifier<double> progress) {
     final style = TextStyle(
       fontSize: widget.fontSize,
       fontWeight: lyricsFontWeightNotifier.value,
@@ -727,36 +740,50 @@ class KaraokeTextState extends State<KaraokeText>
     return WidgetSpan(
       alignment: PlaceholderAlignment.baseline,
       baseline: TextBaseline.alphabetic,
-      child: Stack(
-        children: [
-          Text(
-            token.text,
-            style: TextStyle(
-              fontSize: widget.fontSize,
-              color: Colors.transparent,
-              shadows: widget.isDesktopLyrics
-                  ? [
-                      Shadow(
-                        offset: Offset(2, 2),
-                        blurRadius: isMobile ? 5 : 1,
-                        color: isMobile ? Colors.black87 : Colors.black54,
-                      ),
-                    ]
-                  : null,
-            ),
-          ),
-          ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (bounds) {
-              final p = progress.clamp(0.0, 1.0);
-              return LinearGradient(
+      // 未唱和已唱的字直接绘制，只为正在变色的字合成渐变遮罩。
+      child: ValueListenableBuilder<double>(
+        valueListenable: progress,
+        child: Text(token.text, style: style),
+        builder: (context, value, child) {
+          final Widget word;
+          if (value == 0) {
+            word = Text(
+              token.text,
+              style: style.copyWith(color: textColor.withAlpha(128)),
+            );
+          } else if (value == 1) {
+            word = child!;
+          } else {
+            word = ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: (bounds) => LinearGradient(
                 colors: [textColor, textColor.withAlpha(128)],
-                stops: [p, p],
-              ).createShader(Rect.fromLTWH(0, 0, bounds.width, bounds.height));
-            },
-            child: Text(token.text, style: style),
-          ),
-        ],
+                stops: [value, value],
+              ).createShader(bounds),
+              child: child,
+            );
+          }
+          if (!widget.isDesktopLyrics) return word;
+          return Stack(
+            children: [
+              Text(
+                token.text,
+                style: TextStyle(
+                  fontSize: widget.fontSize,
+                  color: Colors.transparent,
+                  shadows: [
+                    Shadow(
+                      offset: Offset(2, 2),
+                      blurRadius: isMobile ? 5 : 1,
+                      color: isMobile ? Colors.black87 : Colors.black54,
+                    ),
+                  ],
+                ),
+              ),
+              word,
+            ],
+          );
+        },
       ),
     );
   }
