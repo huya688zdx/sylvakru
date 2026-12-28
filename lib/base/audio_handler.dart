@@ -104,7 +104,7 @@ AndroidVolumeDirection? usbExclusiveVolumeKeyDirection({
       : AndroidVolumeDirection.lower;
 }
 
-bool _canAdjustUsbVolume(UsbExclusivePlaybackState state) =>
+bool canAdjustUsbVolume(UsbExclusivePlaybackState state) =>
     state.active &&
     (state.hardwareVolumeActive
         ? state.hardwareVolumeReadbackVerified && !state.hardwareVolumeWriteOnly
@@ -114,7 +114,7 @@ AndroidPlaybackInfo androidPlaybackInfoFor(
   UsbExclusivePlaybackState state,
   double volume,
 ) {
-  if (!_canAdjustUsbVolume(state)) return LocalAndroidPlaybackInfo();
+  if (!canAdjustUsbVolume(state)) return LocalAndroidPlaybackInfo();
   // 只向系统报告独占音量。系统媒体音量和绝对索引都不能作为 DAC 的目标。
   return RemoteAndroidPlaybackInfo(
     volumeControlType: AndroidVolumeControlType.relative,
@@ -2510,7 +2510,7 @@ class MyAudioHandler extends BaseAudioHandler with WidgetsBindingObserver {
   Future<void> androidAdjustRemoteVolume(
     AndroidVolumeDirection direction,
   ) async {
-    if (!_canAdjustUsbVolume(usbExclusivePlaybackStateNotifier.value)) return;
+    if (!canAdjustUsbVolume(usbExclusivePlaybackStateNotifier.value)) return;
     await _applyPhoneVolumeKey(direction, showOverlay: false);
   }
 

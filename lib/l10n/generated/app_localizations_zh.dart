@@ -608,7 +608,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get audioOutput => '音频输出';
 
   @override
-  String get audioOutputSubtitle => 'USB 独占、固定采样率、DSD 与位深';
+  String get audioOutputSubtitle => 'USB 独占、DSD、缓冲与音量';
 
   @override
   String get usbDacDisconnected => 'USB DAC 已断开，已恢复 Android 系统输出';
@@ -684,13 +684,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usbExclusiveMode => 'USB 独占模式';
 
   @override
-  String get usbExclusiveModeDesc => '连接 DAC 后启用独占提示与高优先级输出策略。';
+  String get usbExclusiveModeDesc =>
+      '打开下一首曲目时，优先使用已连接的 USB DAC 独占播放。DSD 转 PCM 走系统输出。';
 
   @override
-  String get keepBackgroundActive => '保持后台活动';
+  String get keepBackgroundActive => '使用后台缓冲区';
 
   @override
-  String get keepBackgroundActiveDesc => '减少后台播放时 USB 输出被系统中断的概率。';
+  String get keepBackgroundActiveDesc => '切到后台时使用单独的缓冲时长。关闭后沿用前台设置。';
 
   @override
   String get transportBuffer => '传输缓冲';
@@ -703,7 +704,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backgroundBufferDesc =>
-      'USB 缓冲用于吸收短时调度抖动，上限 1000 ms；云端播放另外使用下载水位抵抗网络波动。';
+      '这里设置 USB 传输缓冲时长。云端流式播放启动时使用 1000 ms，网络下载另行缓冲。';
 
   @override
   String get volumeSection => '音量';
@@ -721,10 +722,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get volumeControlRaw => '原始数字电平';
 
   @override
-  String get volumeControlRawConfirm => '原始电平满幅直通';
+  String get volumeControlRawConfirm => '满幅输出会停用应用音量控制，请先调低外接设备音量。';
 
   @override
-  String get volumeControlDacFallbackHint => 'DAC 硬件音量不可用时自动回退为数字音量。';
+  String get volumeControlDacFallbackHint =>
+      '硬件音量不可用时，PCM 可使用数字音量。DoP 和 Native DSD 需要能读回并验证的 DAC 硬件音量。';
 
   @override
   String get hardwareVolumeUnverified => '未验证';
@@ -807,7 +809,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'PCM 切入 DAC 硬件音量时渐变数字衰减；首次接管优先保留较小的 DAC 音量。常规音量上升保护始终启用。';
 
   @override
-  String get mediaVolume => '当前媒体音量';
+  String get mediaVolume => 'USB 独占音量';
 
   @override
   String get compatibility => '兼容性';
@@ -853,10 +855,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get refreshUsbStatus => '刷新 USB 状态';
 
   @override
-  String get usbExclusiveLabel => 'USB EXCLUSIVE';
+  String get usbExclusiveLabel => 'USB 设备';
 
   @override
-  String get outputLinkLabel => 'OUTPUT LINK';
+  String get outputLinkLabel => '独占状态';
 
   @override
   String get formatLabel => 'FORMAT';
@@ -871,7 +873,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transportStatus => '传输状态';
 
   @override
-  String get bufferLevel => '缓冲区水位';
+  String get bufferLevel => 'USB 队列时长';
 
   @override
   String targetMs(int ms) {
@@ -899,7 +901,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dsdToPcmDesc => '以 PCM 帧封装 DSD，设备支持时使用';
 
   @override
-  String get dsdToPcmRates => 'DSD 转 PCM 采样率';
+  String get dsdToPcmRates => 'DSD 转 PCM 目标采样率';
 
   @override
   String get dsdNativeDesc => '设备声明 RAW_DATA 或 quirk 指定字节排列时直发 DSD，否则自动回退 DoP';
@@ -922,6 +924,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get copyToClipboard => '复制到剪贴板';
+
+  @override
+  String get exportReportFailed => '诊断报告保存失败';
 
   @override
   String get exportToFile => '导出为文件';

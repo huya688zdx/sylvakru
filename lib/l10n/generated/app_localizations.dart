@@ -1271,7 +1271,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioOutputSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'USB exclusive, fixed rate, DSD & bit depth'**
+  /// **'USB exclusive, DSD, buffering and volume'**
   String get audioOutputSubtitle;
 
   /// No description provided for @usbDacDisconnected.
@@ -1421,19 +1421,19 @@ abstract class AppLocalizations {
   /// No description provided for @usbExclusiveModeDesc.
   ///
   /// In en, this message translates to:
-  /// **'Enable exclusive hints and a high-priority output policy once a DAC is connected.'**
+  /// **'Prefer exclusive USB DAC playback when a track opens. DSD converted to PCM uses system output.'**
   String get usbExclusiveModeDesc;
 
   /// No description provided for @keepBackgroundActive.
   ///
   /// In en, this message translates to:
-  /// **'Keep background active'**
+  /// **'Use background buffer'**
   String get keepBackgroundActive;
 
   /// No description provided for @keepBackgroundActiveDesc.
   ///
   /// In en, this message translates to:
-  /// **'Reduce the chance of the system interrupting USB output during background playback.'**
+  /// **'Use a separate buffer size in the background. When off, the foreground setting applies.'**
   String get keepBackgroundActiveDesc;
 
   /// No description provided for @transportBuffer.
@@ -1457,7 +1457,7 @@ abstract class AppLocalizations {
   /// No description provided for @backgroundBufferDesc.
   ///
   /// In en, this message translates to:
-  /// **'The USB buffer absorbs short scheduling jitter up to 1000 ms; cloud playback uses a separate download watermark for network fluctuations.'**
+  /// **'Sets the USB transfer buffer. Streaming starts with a 1000 ms USB buffer. Network data is buffered separately.'**
   String get backgroundBufferDesc;
 
   /// No description provided for @volumeSection.
@@ -1493,13 +1493,13 @@ abstract class AppLocalizations {
   /// No description provided for @volumeControlRawConfirm.
   ///
   /// In en, this message translates to:
-  /// **'Full-scale raw output'**
+  /// **'Full-scale output disables app volume control. Turn down the external device first.'**
   String get volumeControlRawConfirm;
 
   /// No description provided for @volumeControlDacFallbackHint.
   ///
   /// In en, this message translates to:
-  /// **'Falls back to digital volume when DAC hardware volume is unavailable.'**
+  /// **'PCM can use digital volume when hardware control is unavailable. DoP and Native DSD require verified DAC volume readback.'**
   String get volumeControlDacFallbackHint;
 
   /// No description provided for @hardwareVolumeUnverified.
@@ -1649,7 +1649,7 @@ abstract class AppLocalizations {
   /// No description provided for @mediaVolume.
   ///
   /// In en, this message translates to:
-  /// **'Current media volume'**
+  /// **'USB exclusive volume'**
   String get mediaVolume;
 
   /// No description provided for @compatibility.
@@ -1739,13 +1739,13 @@ abstract class AppLocalizations {
   /// No description provided for @usbExclusiveLabel.
   ///
   /// In en, this message translates to:
-  /// **'USB EXCLUSIVE'**
+  /// **'USB DAC'**
   String get usbExclusiveLabel;
 
   /// No description provided for @outputLinkLabel.
   ///
   /// In en, this message translates to:
-  /// **'OUTPUT LINK'**
+  /// **'Exclusive mode'**
   String get outputLinkLabel;
 
   /// No description provided for @formatLabel.
@@ -1775,7 +1775,7 @@ abstract class AppLocalizations {
   /// No description provided for @bufferLevel.
   ///
   /// In en, this message translates to:
-  /// **'Buffer level'**
+  /// **'USB queue duration'**
   String get bufferLevel;
 
   /// No description provided for @targetMs.
@@ -1823,7 +1823,7 @@ abstract class AppLocalizations {
   /// No description provided for @dsdToPcmRates.
   ///
   /// In en, this message translates to:
-  /// **'DSD to PCM sample rates'**
+  /// **'Requested DSD to PCM sample rates'**
   String get dsdToPcmRates;
 
   /// No description provided for @dsdNativeDesc.
@@ -1867,6 +1867,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy to clipboard'**
   String get copyToClipboard;
+
+  /// No description provided for @exportReportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the diagnostic report.'**
+  String get exportReportFailed;
 
   /// No description provided for @exportToFile.
   ///

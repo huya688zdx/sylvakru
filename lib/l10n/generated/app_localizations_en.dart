@@ -616,8 +616,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioOutput => 'Audio output';
 
   @override
-  String get audioOutputSubtitle =>
-      'USB exclusive, fixed rate, DSD & bit depth';
+  String get audioOutputSubtitle => 'USB exclusive, DSD, buffering and volume';
 
   @override
   String get usbDacDisconnected =>
@@ -695,14 +694,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get usbExclusiveModeDesc =>
-      'Enable exclusive hints and a high-priority output policy once a DAC is connected.';
+      'Prefer exclusive USB DAC playback when a track opens. DSD converted to PCM uses system output.';
 
   @override
-  String get keepBackgroundActive => 'Keep background active';
+  String get keepBackgroundActive => 'Use background buffer';
 
   @override
   String get keepBackgroundActiveDesc =>
-      'Reduce the chance of the system interrupting USB output during background playback.';
+      'Use a separate buffer size in the background. When off, the foreground setting applies.';
 
   @override
   String get transportBuffer => 'Transport buffer';
@@ -715,7 +714,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backgroundBufferDesc =>
-      'The USB buffer absorbs short scheduling jitter up to 1000 ms; cloud playback uses a separate download watermark for network fluctuations.';
+      'Sets the USB transfer buffer. Streaming starts with a 1000 ms USB buffer. Network data is buffered separately.';
 
   @override
   String get volumeSection => 'Volume';
@@ -733,11 +732,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get volumeControlRaw => 'Raw digital level';
 
   @override
-  String get volumeControlRawConfirm => 'Full-scale raw output';
+  String get volumeControlRawConfirm =>
+      'Full-scale output disables app volume control. Turn down the external device first.';
 
   @override
   String get volumeControlDacFallbackHint =>
-      'Falls back to digital volume when DAC hardware volume is unavailable.';
+      'PCM can use digital volume when hardware control is unavailable. DoP and Native DSD require verified DAC volume readback.';
 
   @override
   String get hardwareVolumeUnverified => 'Unverified';
@@ -825,7 +825,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Ramp digital attenuation when PCM switches to DAC hardware volume. Preserve a lower DAC volume on first takeover. Normal volume increase protection stays enabled.';
 
   @override
-  String get mediaVolume => 'Current media volume';
+  String get mediaVolume => 'USB exclusive volume';
 
   @override
   String get compatibility => 'Compatibility';
@@ -874,10 +874,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refreshUsbStatus => 'Refresh USB status';
 
   @override
-  String get usbExclusiveLabel => 'USB EXCLUSIVE';
+  String get usbExclusiveLabel => 'USB DAC';
 
   @override
-  String get outputLinkLabel => 'OUTPUT LINK';
+  String get outputLinkLabel => 'Exclusive mode';
 
   @override
   String get formatLabel => 'FORMAT';
@@ -892,7 +892,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get transportStatus => 'Transport status';
 
   @override
-  String get bufferLevel => 'Buffer level';
+  String get bufferLevel => 'USB queue duration';
 
   @override
   String targetMs(int ms) {
@@ -922,7 +922,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Wrap DSD in PCM frames; used when the device supports it';
 
   @override
-  String get dsdToPcmRates => 'DSD to PCM sample rates';
+  String get dsdToPcmRates => 'Requested DSD to PCM sample rates';
 
   @override
   String get dsdNativeDesc =>
@@ -946,6 +946,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get copyToClipboard => 'Copy to clipboard';
+
+  @override
+  String get exportReportFailed => 'Could not save the diagnostic report.';
 
   @override
   String get exportToFile => 'Export to file';

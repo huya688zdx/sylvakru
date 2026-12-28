@@ -88,6 +88,41 @@ void main() {
     expect(observer.popCount, 1);
   });
 
+  testWidgets('DoP 显示实际封装帧率并按引擎缓冲目标判断水位', (tester) async {
+    final previousState = usbExclusivePlaybackStateNotifier.value;
+    final previousTelemetry = usbTransportTelemetryNotifier.value;
+    addTearDown(() {
+      usbExclusivePlaybackStateNotifier.value = previousState;
+      usbTransportTelemetryNotifier.value = previousTelemetry;
+    });
+    usbExclusivePlaybackStateNotifier.value = UsbExclusivePlaybackState.fromMap({
+      'active': true,
+      'playing': true,
+      'format': 'DSF(DoP)',
+      'sampleRate': 2822400,
+      'sourceBitDepth': 1,
+      'bitDepth': 1,
+    });
+    usbTransportTelemetryNotifier.value = UsbTransportTelemetry.fromMap({
+      'active': true,
+      'targetBufferMs': 1000,
+      'bufferLevelMs': 150,
+    });
+    await _pumpBigPictureAudioOutput(tester);
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(AudioOutputSettingsLayer)),
+    );
+    expect(find.text('DSD64'), findsOneWidget);
+    expect(find.text('176.4 kHz'), findsOneWidget);
+    expect(find.text('24-bit'), findsOneWidget);
+    expect(find.text(l10n.targetMs(1000)), findsOneWidget);
+    expect(find.text(l10n.transportLow), findsOneWidget);
+
+    usbExclusivePlaybackStateNotifier.value = UsbExclusivePlaybackState.inactive();
+    await tester.pump();
+    expect(find.text(l10n.transportStatus), findsNothing);
+  });
+
   testWidgets('窄屏大图音频输出页仍通过 Navigator 返回', (tester) async {
     final observer = _RouteObserver();
     await _pumpBigPictureAudioOutput(

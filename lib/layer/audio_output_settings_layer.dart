@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -151,20 +152,25 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
 
   Widget _overview() {
     final prefs = usbAudioPreferences;
-    return ValueListenableBuilder<UsbAudioStatus>(
-      valueListenable: usbAudioStatusNotifier,
-      builder: (context, status, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        usbAudioStatusNotifier,
+        prefs.dsdModeNotifier,
+        prefs.performanceModeNotifier,
+        prefs.keepAliveInBackgroundNotifier,
+      ]),
+      builder: (context, _) {
+        final status = usbAudioStatusNotifier.value;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _deviceStatusCard(status),
-            const SizedBox(height: 12),
-            _transportStatusCard(status),
+            _transportStatusCard(),
             const SizedBox(height: 18),
             _sectionTitle(_l10n.outputFormat),
             _settingsCard(
               children: [
-                _formatSummaryTile(status),
+                _formatSummaryTile(),
                 _navTile(
                   title: _l10n.dsdMode,
                   value: _dsdModeLabel(prefs.dsdModeNotifier.value),
@@ -220,18 +226,15 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   min: 50,
                   max: 1000,
                   divisions: 19,
-                  onChanged: (value) =>
-                      _applyExclusiveBufferIfActive(foregroundBufferMs: value),
                 ),
-                _bufferSlider(
-                  title: _l10n.backgroundBuffer,
-                  notifier: prefs.backgroundBufferMsNotifier,
-                  min: 50,
-                  max: 1000,
-                  divisions: 19,
-                  onChanged: (value) =>
-                      _applyExclusiveBufferIfActive(backgroundBufferMs: value),
-                ),
+                if (prefs.keepAliveInBackgroundNotifier.value)
+                  _bufferSlider(
+                    title: _l10n.backgroundBuffer,
+                    notifier: prefs.backgroundBufferMsNotifier,
+                    min: 50,
+                    max: 1000,
+                    divisions: 19,
+                  ),
                 _hintTile(_l10n.backgroundBufferDesc),
               ],
             ),
@@ -284,7 +287,9 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   builder: (context, exclusive, _) => _hintTile(
                     exclusive.active &&
                             exclusive.bitDepth == 1 &&
-                            exclusive.hardwareVolumeActive
+                            exclusive.hardwareVolumeActive &&
+                            canAdjustUsbVolume(exclusive) &&
+                            !exclusive.hardwareVolumeFrozen
                         ? _l10n.dsdGainCompensationAvailable
                         : _l10n.dsdGainCompensationUnavailable,
                   ),
@@ -317,17 +322,6 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
               },
             ),
             const SizedBox(height: 18),
-            _sectionTitle(_l10n.compatibility),
-            _settingsCard(
-              children: [
-                _switchTile(
-                  title: _l10n.releaseUsbBandwidth,
-                  subtitle: _l10n.releaseUsbBandwidthDesc,
-                  notifier: prefs.releaseUsbBandwidthAfterPlaybackNotifier,
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
             _sectionTitle(_l10n.supportSection),
             _settingsCard(
               children: [
@@ -358,7 +352,7 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
       valueListenable: usbExclusivePlaybackStateNotifier,
       builder: (context, exclusive, _) {
         final device = _activeUsbDevice(status);
-        final supported = status.supported;
+        final supported = exclusive.active || status.hasConnectedUsbAudioDevice;
         final accent = supported ? const Color(0xFF50D890) : textColor.value;
         final foreground = textColor.value;
         final background = Color.alphaBlend(
@@ -370,6 +364,8 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
         final title = supported
             ? manufacturer?.isNotEmpty == true
                   ? manufacturer!
+                  : product?.isNotEmpty == true
+                  ? product!
                   : device?.name ?? 'USB DAC'
             : _l10n.unrecognizedUsbDevice;
         final subtitle =
@@ -379,22 +375,11 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
         final statusLabel = supported ? _l10n.connected : _l10n.notConnected;
         final linkLabel = exclusive.active
             ? _l10n.exclusivePlayback
-            : supported
-            ? _l10n.notEnabled
-            : _l10n.awaitingConnection;
-        final dsdMode = exclusive.format?.contains('(Native)') == true
-            ? 'Native'
-            : 'DoP';
-        final formatLabel = exclusive.active
-            ? '${exclusive.bitDepth == 1 ? dsdMode : 'PCM'} '
-                  '${formatOutputSampleRate(status, _l10n)}'
-                  .replaceAll(_l10n.unknown, _l10n.systemDefault)
-            : _l10n.outputNotMeasured;
-        final depthLabel = exclusive.active && exclusive.bitDepth != null
-            ? '${exclusive.bitDepth}-bit'
-            : exclusive.active
-            ? _compactDepthLabel(status)
-            : _l10n.outputNotMeasured;
+            : !supported
+            ? _l10n.awaitingConnection
+            : usbAudioPreferences.performanceModeNotifier.value
+            ? _l10n.transportIdle
+            : _l10n.notEnabled;
 
         return DecoratedBox(
           decoration: BoxDecoration(
@@ -480,54 +465,20 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 22),
-                Row(
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 6,
                   children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: supported ? accent : foreground.withAlpha(100),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
                     Text(
-                      _l10n.outputLinkLabel,
-                      style: TextStyle(
-                        color: foreground.withAlpha(135),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
+                      '${_l10n.outputLinkLabel} · $linkLabel',
+                      style: TextStyle(color: foreground.withAlpha(190)),
+                    ),
+                    if (status.vendorId != null && status.productId != null)
+                      Text(
+                        '${_l10n.usbIdLabel} · ${_usbIdLabel(status)}',
+                        style: TextStyle(color: foreground.withAlpha(150)),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    Text(
-                      linkLabel,
-                      style: TextStyle(
-                        color: foreground.withAlpha(190),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 22),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _metricColumn(_l10n.formatLabel, formatLabel),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _metricColumn(_l10n.depthLabel, depthLabel),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _metricColumn(
-                        _l10n.usbIdLabel,
-                        _usbIdLabel(status),
-                      ),
-                    ),
                   ],
                 ),
               ],
@@ -538,156 +489,155 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     );
   }
 
-  Widget _transportStatusCard(UsbAudioStatus status) {
-    return ValueListenableBuilder<int>(
-      valueListenable: usbAudioPreferences.foregroundBufferMsNotifier,
-      builder: (context, foregroundTargetMs, _) {
-        return ValueListenableBuilder<UsbExclusivePlaybackState>(
-          valueListenable: usbExclusivePlaybackStateNotifier,
-          builder: (context, exclusive, _) {
-            return ValueListenableBuilder<UsbTransportTelemetry>(
-              valueListenable: usbTransportTelemetryNotifier,
-              builder: (context, telemetry, _) {
-                final active = exclusive.active || telemetry.active;
-                final targetMs = _currentExclusiveTargetBufferMs(
-                  foregroundTargetMs: foregroundTargetMs,
-                  backgroundTargetMs:
-                      usbAudioPreferences.backgroundBufferMsNotifier.value,
-                );
-                final levelMs = telemetry.active
-                    ? telemetry.bufferLevel.inMilliseconds
-                    : 0;
-                final minimumMs = telemetry.minimumBufferLevel?.inMilliseconds;
-                final clampedLevel = levelMs.clamp(0, targetMs);
-                final progress = targetMs <= 0 ? 0.0 : clampedLevel / targetMs;
-                final health = telemetry.health(
-                  playing: exclusive.playing,
-                  targetMs: targetMs,
-                );
-                final accent = _transportHealthAccent(health);
-                final foreground = textColor.value;
-                final background = Color.alphaBlend(
-                  accent.withAlpha(
-                    mainPageThemeNotifier.value == .dark ? 36 : 24,
-                  ),
-                  menuColor.value,
-                );
+  Widget _transportStatusCard() {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        usbExclusivePlaybackStateNotifier,
+        usbTransportTelemetryNotifier,
+      ]),
+      builder: (context, _) {
+        final exclusive = usbExclusivePlaybackStateNotifier.value;
+        final telemetry = usbTransportTelemetryNotifier.value;
+        final targetMs = telemetry.targetBuffer?.inMilliseconds ?? 0;
+        if (!exclusive.active ||
+            !telemetry.active ||
+            targetMs <= 0 ||
+            (telemetry.isoPacketCount == 0 &&
+                telemetry.bufferLevel == Duration.zero &&
+                !exclusive.buffering)) {
+          return const SizedBox.shrink();
+        }
+        final levelMs = telemetry.bufferLevel.inMilliseconds;
+        final minimumMs = telemetry.minimumBufferLevel?.inMilliseconds;
+        final progress = levelMs.clamp(0, targetMs) / targetMs;
+        final buffering = exclusive.playing && exclusive.buffering;
+        final health = telemetry.health(
+          playing: exclusive.playing,
+          targetMs: targetMs,
+        );
+        final accent = buffering
+            ? highlightTextColor.value
+            : _transportHealthAccent(health);
+        final foreground = textColor.value;
+        final background = Color.alphaBlend(
+          accent.withAlpha(
+            mainPageThemeNotifier.value == .dark ? 36 : 24,
+          ),
+          menuColor.value,
+        );
 
-                return DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: background,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: accent.withAlpha(60)),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _l10n.transportStatus,
-                                style: TextStyle(
-                                  color: foreground,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              _transportHealthLabel(health, _l10n),
-                              style: TextStyle(
-                                color: active
-                                    ? accent
-                                    : foreground.withAlpha(170),
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
+        return Container(
+          margin: const EdgeInsets.only(top: 12),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: accent.withAlpha(60)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _l10n.transportStatus,
+                        style: TextStyle(
+                          color: foreground,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
                         ),
-                        const SizedBox(height: 18),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Flexible(
-                              flex: 4,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.bottomLeft,
-                                child: Text(
-                                  '$levelMs ms',
-                                  style: TextStyle(
-                                    color: foreground,
-                                    fontSize: 34,
-                                    height: 0.95,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 3,
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 3),
-                                child: Text(
-                                  _l10n.bufferLevel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: foreground.withAlpha(145),
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(999),
-                          child: LinearProgressIndicator(
-                            value: progress,
-                            minHeight: 8,
-                            backgroundColor: foreground.withAlpha(28),
-                            valueColor: AlwaysStoppedAnimation<Color>(accent),
+                      ),
+                    ),
+                    Text(
+                      buffering
+                          ? _l10n.usbStreamingBuffering
+                          : _transportHealthLabel(health, _l10n),
+                      style: TextStyle(
+                        color: accent,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      flex: 4,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.bottomLeft,
+                        child: Text(
+                          '$levelMs ms',
+                          style: TextStyle(
+                            color: foreground,
+                            fontSize: 34,
+                            height: 0.95,
+                            fontWeight: FontWeight.w900,
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                active ? _l10n.targetMs(targetMs) : _l10n.buildTargetOnPlay,
-                                style: TextStyle(
-                                  color: foreground.withAlpha(135),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              active && minimumMs != null
-                                  ? _l10n.minimumMs(minimumMs)
-                                  : _l10n.minimumNone,
-                              style: TextStyle(
-                                color: foreground.withAlpha(135),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                      ),
                     ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 3,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Text(
+                          _l10n.bufferLevel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: foreground.withAlpha(145),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 8,
+                    backgroundColor: foreground.withAlpha(28),
+                    valueColor: AlwaysStoppedAnimation<Color>(accent),
                   ),
-                );
-              },
-            );
-          },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _l10n.targetMs(targetMs),
+                        style: TextStyle(
+                          color: foreground.withAlpha(135),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      minimumMs != null
+                          ? _l10n.minimumMs(minimumMs)
+                          : _l10n.minimumNone,
+                      style: TextStyle(
+                        color: foreground.withAlpha(135),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
@@ -746,13 +696,13 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
 
   Widget _replayGain() {
     final prefs = usbAudioPreferences;
-    return _settingsCard(
-      children: [
-        for (final mode in ReplayGainMode.values)
-          ValueListenableBuilder<ReplayGainMode>(
-            valueListenable: prefs.replayGainModeNotifier,
-            builder: (context, selectedMode, _) {
-              return _radioTile<ReplayGainMode>(
+    return ValueListenableBuilder<ReplayGainMode>(
+      valueListenable: prefs.replayGainModeNotifier,
+      builder: (context, selectedMode, _) {
+        return _settingsCard(
+          children: [
+            for (final mode in ReplayGainMode.values)
+              _radioTile<ReplayGainMode>(
                 title: _replayGainLabel(mode),
                 subtitle: _replayGainHint(mode),
                 value: mode,
@@ -761,17 +711,19 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   prefs.replayGainModeNotifier.value = mode;
                   setting.save();
                 },
-              );
-            },
-          ),
-        _choiceTile<int>(
-          title: _l10n.replayGainFallback,
-          notifier: prefs.replayGainFallbackDbNotifier,
-          values: UsbAudioPreferences.replayGainFallbackDbOptions,
-          label: (value) => '$value dB',
-        ),
-        _hintTile(_l10n.replayGainFallbackDesc),
-      ],
+              ),
+            if (selectedMode != ReplayGainMode.off) ...[
+              _choiceTile<int>(
+                title: _l10n.replayGainFallback,
+                notifier: prefs.replayGainFallbackDbNotifier,
+                values: UsbAudioPreferences.replayGainFallbackDbOptions,
+                label: (value) => '$value dB',
+              ),
+              _hintTile(_l10n.replayGainFallbackDesc),
+            ],
+          ],
+        );
+      },
     );
   }
 
@@ -856,35 +808,13 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     );
   }
 
-  Widget _formatSummaryTile(UsbAudioStatus status) {
+  Widget _formatSummaryTile() {
     return ValueListenableBuilder<MyAudioMetadata?>(
       valueListenable: currentSongNotifier,
       builder: (context, song, _) {
         return ValueListenableBuilder<UsbExclusivePlaybackState>(
           valueListenable: usbExclusivePlaybackStateNotifier,
           builder: (context, exclusive, _) {
-            final channel = _channelCountLabel(status);
-            // DoP 独占时端点收到的是封装 DSD 的 24-bit PCM 帧（帧率 = DSD 速率 ÷ 16），
-            // 不能按源文件的 DSD 速率 / 1-bit 展示；Native 独占时端点收到的就是
-            // 原始 1-bit DSD 流，直接按 DSD 速率展示
-            final dopActive =
-                exclusive.active &&
-                exclusive.sampleRate != null &&
-                (exclusive.format?.contains('(DoP)') ?? false);
-            final nativeActive =
-                exclusive.active &&
-                exclusive.sampleRate != null &&
-                (exclusive.format?.contains('(Native)') ?? false);
-            final sourceDepth = song?.isDsd == true
-                ? '1-bit'
-                : formatUsbBitDepth(
-                    exclusive.sourceBitDepth,
-                    _l10n,
-                  ).replaceAll(' bits', '-bit');
-            final endpointDepth = formatUsbBitDepth(
-              exclusive.usbBitDepth,
-              _l10n,
-            ).replaceAll(' bits', '-bit');
             if (!exclusive.active) {
               return SharedAudioOutputBuilder(
                 active: viewModeNotifier.value == .bigPicture ||
@@ -908,21 +838,21 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _formatMetricRow(_l10n.sourceFile, [
-                          _sourceFormatLabel(song),
-                          sourceSampleRate != null && sourceSampleRate > 0
-                              ? formatSampleRate(sourceSampleRate, _l10n)
-                              : _l10n.outputNotMeasured,
-                          sourceChannels != null && sourceChannels > 0
-                              ? '$sourceChannels ch'
-                              : _l10n.outputNotMeasured,
-                          song?.isDsd == true
-                              ? '1-bit'
-                              : sourceBits != null && sourceBits > 0
-                              ? '$sourceBits-bit'
-                              : _l10n.outputNotMeasured,
-                        ]),
-                        const SizedBox(height: 24),
+                        if (song != null) ...[
+                          _formatMetricRow(_l10n.sourceFile, [
+                            _sourceFormatLabel(song),
+                            sourceSampleRate != null && sourceSampleRate > 0
+                                ? formatSampleRate(sourceSampleRate, _l10n)
+                                : _l10n.outputNotMeasured,
+                            if (sourceChannels != null && sourceChannels > 0)
+                              '$sourceChannels ch',
+                            if (song.isDsd)
+                              '1-bit'
+                            else if (sourceBits != null && sourceBits > 0)
+                              '$sourceBits-bit',
+                          ]),
+                          const SizedBox(height: 24),
+                        ],
                         _formatMetricRow(_l10n.playerOutput, [
                           formatSharedPlayerOutput(playback, _l10n),
                         ]),
@@ -934,16 +864,19 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                         _formatMetricRow(_l10n.outputMode, [
                           _l10n.sharedOutputMode,
                         ]),
-                        const SizedBox(height: 12),
-                        _formatMetricRow(_l10n.systemOutputFormat, [
-                          _l10n.outputNotMeasured,
-                        ]),
                       ],
                     ),
                   );
                 },
               );
             }
+            // 引擎上报 DSD 源速率，每个 DoP 帧承载 16 位 DSD 数据和 8 位标记。
+            final dop = exclusive.format?.contains('(DoP)') == true;
+            final native = exclusive.format?.contains('(Native)') == true;
+            final rate = exclusive.sampleRate;
+            final sourceRate = dop || native ? rate : song?.samplerate ?? rate;
+            final sourceDepth = exclusive.sourceBitDepth;
+            final outputDepth = dop ? 24 : native ? 1 : exclusive.usbBitDepth;
             return Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
               child: Column(
@@ -951,24 +884,19 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                 children: [
                   _formatMetricRow(_l10n.sourceFile, [
                     _sourceFormatLabel(song),
-                    formatSampleRate(song?.samplerate, _l10n),
-                    channel,
-                    sourceDepth,
+                    formatSampleRate(sourceRate, _l10n),
+                    if (sourceDepth != null && sourceDepth > 0)
+                      '$sourceDepth-bit',
                   ]),
                   const SizedBox(height: 24),
                   _formatMetricRow(_l10n.dacEndpoint, [
-                    nativeActive ? 'DSD' : (dopActive ? 'DoP' : 'PCM'),
-                    nativeActive
-                        ? formatSampleRate(exclusive.sampleRate, _l10n)
-                        : dopActive
-                        ? formatSampleRate(exclusive.sampleRate! ~/ 16, _l10n)
-                        : formatOutputSampleRate(status, _l10n),
-                    channel,
-                    nativeActive
-                        ? '1-bit'
-                        : dopActive
-                        ? '24-bit'
-                        : endpointDepth,
+                    native ? 'Native' : dop ? 'DoP' : 'PCM',
+                    formatSampleRate(
+                      dop && rate != null ? rate ~/ 16 : rate,
+                      _l10n,
+                    ),
+                    if (outputDepth != null && outputDepth > 0)
+                      '$outputDepth-bit',
                   ]),
                 ],
               ),
@@ -1025,10 +953,17 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
       listenable: Listenable.merge([
         usbAudioStatusNotifier,
         usbExclusiveVolumeNotifier,
+        usbExclusivePlaybackStateNotifier,
+        usbAudioPreferences.volumeControlModeNotifier,
       ]),
       builder: (context, _) {
         final volume = usbExclusiveVolumeNotifier.value;
-        final enabled = usbAudioStatusNotifier.value.hasConnectedUsbAudioDevice;
+        final exclusive = usbExclusivePlaybackStateNotifier.value;
+        final enabled = exclusive.active
+            ? canAdjustUsbVolume(exclusive) && !exclusive.hardwareVolumeFrozen
+            : usbAudioStatusNotifier.value.hasConnectedUsbAudioDevice &&
+                  usbAudioPreferences.volumeControlModeNotifier.value !=
+                      UsbVolumeControlMode.raw;
         final percent = (volume.clamp(0.0, 1.0) * 100).round();
         final sliderValue = volume.clamp(0.0, 1.0);
         return Opacity(
@@ -1047,7 +982,7 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                       ),
                     ),
                     Text(
-                      '$percent%',
+                      enabled ? '$percent%' : _l10n.unavailable,
                       style: TextStyle(
                         color: textColor.value.withAlpha(180),
                         fontWeight: FontWeight.w700,
@@ -1063,12 +998,7 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                     max: 1,
                     divisions: 100,
                     label: '$percent%',
-                    onChanged: enabled
-                        ? (next) {
-                            usbExclusiveVolumeNotifier.value = next;
-                            _setUsbExclusiveVolumeIfReady(next);
-                          }
-                        : null,
+                    onChanged: enabled ? _setUsbExclusiveVolumeIfReady : null,
                     onChangeEnd: enabled ? (_) => setting.save() : null,
                   ),
                 ),
@@ -1142,7 +1072,6 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     required double min,
     required double max,
     required int divisions,
-    ValueChanged<int>? onChanged,
   }) {
     return ValueListenableBuilder<int>(
       valueListenable: notifier,
@@ -1181,7 +1110,16 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
                   onChanged: (next) {
                     final rounded = next.round();
                     notifier.value = rounded;
-                    onChanged?.call(rounded);
+                    final background = _usesBackgroundExclusiveBuffer();
+                    final activeBuffer = background
+                        ? usbAudioPreferences.backgroundBufferMsNotifier
+                        : usbAudioPreferences.foregroundBufferMsNotifier;
+                    if (notifier == activeBuffer &&
+                        usbExclusivePlaybackStateNotifier.value.active) {
+                      unawaited(
+                        usbAudioService.setExclusiveTargetBufferMs(rounded),
+                      );
+                    }
                   },
                   onChangeEnd: (_) => setting.save(),
                 ),
@@ -1329,38 +1267,6 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     );
   }
 
-  Widget _metricColumn(String label, String value) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: textColor.value.withAlpha(125),
-            fontSize: 11,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 6),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            maxLines: 1,
-            style: TextStyle(
-              color: textColor.value.withAlpha(215),
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _divider() {
     return Divider(
       height: 1,
@@ -1368,34 +1274,6 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
       endIndent: 16,
       color: textColor.value.withAlpha(22),
     );
-  }
-
-  void _applyExclusiveBufferIfActive({
-    int? foregroundBufferMs,
-    int? backgroundBufferMs,
-  }) {
-    final exclusive = usbExclusivePlaybackStateNotifier.value;
-    if (!exclusive.active) return;
-
-    final targetBufferMs = _currentExclusiveTargetBufferMs(
-      foregroundTargetMs:
-          foregroundBufferMs ??
-          usbAudioPreferences.foregroundBufferMsNotifier.value,
-      backgroundTargetMs:
-          backgroundBufferMs ??
-          usbAudioPreferences.backgroundBufferMsNotifier.value,
-    );
-    unawaited(usbAudioService.setExclusiveTargetBufferMs(targetBufferMs));
-  }
-
-  int _currentExclusiveTargetBufferMs({
-    required int foregroundTargetMs,
-    required int backgroundTargetMs,
-  }) {
-    if (_usesBackgroundExclusiveBuffer()) {
-      return backgroundTargetMs;
-    }
-    return foregroundTargetMs;
   }
 
   bool _usesBackgroundExclusiveBuffer() {
@@ -1648,22 +1526,31 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
         '${two(now.hour)}${two(now.minute)}${two(now.second)}';
     final fileName = 'usb_diag_$timestamp.txt';
 
-    String directory;
-    if (Platform.isAndroid) {
-      final picked = await FilePicker.getDirectoryPath();
-      if (picked == null) return;
-      directory = picked;
-    } else {
-      directory = '${appDocsDir.path}/logs';
-      Directory(directory).createSync(recursive: true);
+    final l10n = _l10n;
+    String message;
+    try {
+      if (Platform.isAndroid) {
+        final saved = await FilePicker.saveFile(
+          fileName: fileName,
+          bytes: utf8.encode(report),
+          mimeType: 'text/plain',
+        );
+        if (saved == null) return;
+        message = l10n.savedSuccessfully;
+      } else {
+        final directory = Directory(p.join(appDocsDir.path, 'logs'));
+        await directory.create(recursive: true);
+        final file = File(p.join(directory.path, fileName));
+        await file.writeAsString(report);
+        message = l10n.exportedTo(file.path);
+      }
+    } on Exception {
+      message = l10n.exportReportFailed;
     }
-
-    final file = File(p.join(directory, fileName));
-    file.writeAsStringSync(report);
     if (!mounted) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
-        content: Text(_l10n.exportedTo(file.path)),
+        content: Text(message),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -1673,19 +1560,6 @@ class _AudioOutputSettingsLayerState extends State<AudioOutputSettingsLayer> {
     final format = song?.format;
     if (format == null || format.isEmpty) return _l10n.unknown;
     return format.toUpperCase();
-  }
-
-  String _channelCountLabel(UsbAudioStatus status) {
-    final device = _activeUsbDevice(status);
-    final channels = device?.channelCounts.isNotEmpty == true
-        ? device!.channelCounts.first
-        : null;
-    if (channels == null || channels <= 0) return _l10n.unknown;
-    return '$channels ch';
-  }
-
-  String _compactDepthLabel(UsbAudioStatus status) {
-    return _bitDepthLabel(status, _l10n).replaceAll(' bits', '-bit');
   }
 
   String _usbIdLabel(UsbAudioStatus status) {
@@ -1754,18 +1628,4 @@ UsbAudioDevice? _activeUsbDevice(UsbAudioStatus status) {
     }
   }
   return null;
-}
-
-String _bitDepthLabel(UsbAudioStatus status, AppLocalizations l10n) {
-  final exclusive = usbExclusivePlaybackStateNotifier.value;
-  if (exclusive.active && exclusive.bitDepth != null) {
-    return '${exclusive.bitDepth} bits';
-  }
-
-  final encoding = status.preferredEncoding ?? status.outputEncoding;
-  if (encoding == 'pcm_float') return '32 bits';
-  if (encoding == 'pcm_32bit') return '32 bits';
-  if (encoding == 'pcm_24bit_packed') return '24 bits';
-  if (encoding == 'pcm_16bit') return '16 bits';
-  return l10n.unknown;
 }
