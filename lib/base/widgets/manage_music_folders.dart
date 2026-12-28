@@ -124,38 +124,29 @@ class _ManageMusicFoldersState extends State<ManageMusicFolders> {
       builder: (context, value, child) {
         return Padding(
           padding: const EdgeInsets.all(20),
-          child: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(child: options(context)),
-
-              SliverToBoxAdapter(child: SizedBox(height: 10)),
-
-              SliverToBoxAdapter(
-                child: MyDivider(
-                  thickness: 0.5,
-                  height: 1,
-                  color: dividerColor,
+          child: Column(
+            children: [
+              Expanded(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(child: options(context)),
+                    SliverToBoxAdapter(child: SizedBox(height: 10)),
+                    SliverToBoxAdapter(
+                      child: MyDivider(
+                        thickness: 0.5,
+                        height: 1,
+                        color: dividerColor,
+                      ),
+                    ),
+                    SliverToBoxAdapter(child: SizedBox(height: 10)),
+                    folderListSliver(),
+                  ],
                 ),
               ),
-
-              SliverToBoxAdapter(child: SizedBox(height: 10)),
-
-              folderListSliver(),
-
-              if (!firstLaunch)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Column(
-                    children: [
-                      const Spacer(),
-
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: confirmButton(context),
-                      ),
-                    ],
-                  ),
-                ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: confirmButton(context),
+              ),
             ],
           ),
         );
@@ -189,7 +180,7 @@ class _ManageMusicFoldersState extends State<ManageMusicFolders> {
                       child: ListTile(
                         contentPadding: .fromLTRB(15, 0, 0, 0),
                         dense: true,
-                        title: Text(l10n.confirm),
+                        title: Text(l10n.save),
                         onTap: () {
                           confirmAction(context);
                         },
@@ -263,7 +254,7 @@ class _ManageMusicFoldersState extends State<ManageMusicFolders> {
             confirmAction(context);
           },
           style: ElevatedButton.styleFrom(backgroundColor: value),
-          child: Text(l10n.confirm),
+          child: Text(l10n.save),
         );
       },
     );
