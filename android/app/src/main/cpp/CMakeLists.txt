@@ -106,11 +106,21 @@ add_library(
 )
 target_include_directories(sylvakru_usb_pcm_packetizer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
+# 等时传输后端的平台无关部分（接口 + 反馈解码/包长切分纯函数）：
+# usbdevfs 后端（Android/Linux）在下方 ANDROID 分支单独编入
+add_library(
+    sylvakru_usb_iso_transport
+    STATIC
+    usb_iso_transport.cpp
+)
+target_include_directories(sylvakru_usb_iso_transport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
 if(ANDROID)
     add_library(
         sylvakru_usb_exclusive
         SHARED
-        usb_exclusive_engine.cpp
+        usb_iso_transport_usbdevfs.cpp
+        usb_iso_transport_jni.cpp
         flac_decoder_jni.cpp
         wavpack_decoder_jni.cpp
         usb_dsd_jni.cpp
@@ -131,6 +141,7 @@ if(ANDROID)
         sylvakru_usb_dac_quirks
         sylvakru_usb_volume_protocol
         sylvakru_usb_pcm_packetizer
+        sylvakru_usb_iso_transport
         ${log-lib}
         ${CMAKE_DL_LIBS}
     )
@@ -174,4 +185,9 @@ if(SYLVAKRU_BUILD_HOST_TESTS)
     # quirk 键匹配/采样率选择测试：对拍 Kotlin 匹配用例
     add_executable(usb_dac_quirks_test tests/usb_dac_quirks_test.cpp)
     target_link_libraries(usb_dac_quirks_test PRIVATE sylvakru_usb_dac_quirks)
+
+    # 等时传输纯函数测试：反馈解码（UAC1 10.14 / UAC2 16.16）与包长切分
+    # 对拍原 usb_exclusive_engine.cpp 内联逻辑
+    add_executable(usb_iso_transport_test tests/usb_iso_transport_test.cpp)
+    target_link_libraries(usb_iso_transport_test PRIVATE sylvakru_usb_iso_transport)
 endif()
